@@ -1,0 +1,86 @@
+package com.formatforge.app
+
+/** Ordered conversion attempts: the first one that succeeds wins. Pure logic. */
+data class Attempt(val label: String, val command: String)
+
+data class SourceInfo(val video: String?, val audio: String?, val bitrate: Long?)
+
+object Engine {
+    private val videoCopy = mapOf(
+        "mp4" to setOf("h264", "hevc", "mpeg4"),
+        "mov" to setOf("h264", "hevc", "mpeg4"),
+        "m4v" to setOf("h264"),
+        "mkv" to setOf("h264", "hevc", "mpeg4", "vp8", "vp9", "av1", "mpeg2video"),
+        "ts" to setOf("h264", "hevc", "mpeg2video"),
+        "avi" to setOf("h264", "mpeg4"),
+        "flv" to setOf("h264"),
+        "3gp" to setOf("h264", "mpeg4", "h263"),
+        "webm" to setOf("vp8", "vp9", "av1"),
+    )
+    private val audioCopy = mapOf(
+        "mp4" to setOf("aac", "mp3"), "mov" to setOf("aac", "mp3"), "m4v" to setOf("aac"),
+        "mkv" to setOf("aac", "mp3", "ac3", "opus", "vorbis", "flac"),
+        "ts" to setOf("aac", "mp3", "ac3"), "avi" to setOf("mp3", "ac3"),
+        "flv" to setOf("aac", "mp3"), "3gp" to setOf("aac", "amr_nb"),
+        "webm" to setOf("opus", "vorbis"),
+        "m4a" to setOf("aac"), "aac" to setOf("aac"), "mp3" to setOf("mp3"),
+        "ogg" to setOf("vorbis"), "opus" to setOf("opus"), "flac" to setOf("flac"),
+    )
+    private val audioEncoder = mapOf(
+        "mp4" to "aac", "mov" to "aac", "m4v" to "aac", "mkv" to "aac", "ts" to "aac",
+        "avi" to "libmp3lame", "flv" to "libmp3lame", "3gp" to "aac", "webm" to "libopus",
+    )
+
+    private fun q(p: String) = "'" + p.replace("'", "'\\''") + "'"
+
+    fun remux(input: String, output: String, t: OutputFormat, s: SourceInfo): String? {
+        val args = mutableListOf("-y", "-i", q(input))
+        val audioOk = s.audio != null && s.audio in audioCopy[t.ext].orEmpty()
+        when (t.kind) {
+            MediaKind.VIDEO -> {
+                if (s.video == null || s.video !in videoCopy[t.ext].orEmpty()) return null
+                args += listOf("-map", "0:v:0", "-map", "0:a:0?", "-c:v", "copy")
+                if (s.audio != null) {
+                    args += if (audioOk) listOf("-c:a", "copy")
+                    else listOf("-c:a", audioEncoder.getValue(t.ext), "-b:a", "192k")
+                }
+                if (t.ext == "avi" && s.video == "h264") args += listOf("-bsf:v", "h264_mp4toannexb")
+                if (s.video == "hevc" && t.ext in setOf("mp4", "mov")) args += listOf("-tag:v", "hvc1")
+                if (t.ext in setOf("mp4", "mov", "m4v")) args += listOf("-movflags", "+faststart")
+            }
+            MediaKind.AUDIO -> {
+                if (!audioOk) return null
+                args += listOf("-map", "0:a:0", "-c:a", "copy")
+            }
+            MediaKind.IMAGE -> return null
+        }
+        args += listOf("-f", t.ffmpegFormat, q(output))
+        return args.joinToString(" ")
+    }
+
+    fun plan(
+        input: String, output: String, t: OutputFormat, quality: Quality,
+        kind: MediaKind?, source: SourceInfo, fast: Boolean,
+    ): List<Attempt> {
+        val full = CommandBuilder.build(input, output, t, quality, kind)
+        val fullAttempt = Attempt("تبدیل کامل (انکد دوباره)", full)
+        // Max compression must really re-encode with the efficient settings.
+        if (!fast || quality == Quality.MAX_COMPRESS) return listOf(fullAttempt)
+        val out = mutableListOf<Attempt>()
+        remux(input, output, t, source)?.let {
+            out += Attempt("سریع: تغییر کانتینر، تصویر/صدای اصلی تا حد ممکن حفظ شد", it)
+        }
+        val x264 = Regex("-c:v libx264 -preset medium -crf \\d+ -pix_fmt yuv420p")
+        if (t.ext in setOf("mp4", "mkv", "mov", "m4v", "ts") && x264.containsMatchIn(full)) {
+            val factor = if (quality == Quality.LOSSLESS_OR_NEAR) 1.3 else 1.0
+            val rate = ((source.bitrate ?: 6_000_000L) * factor).toLong()
+                .coerceIn(800_000L, 20_000_000L)
+            out += Attempt("انکودر سخت‌افزاری گوشی",
+                full.replace(x264, "-c:v h264_mediacodec -b:v $rate -pix_fmt nv12"))
+        }
+        out += Attempt("انکد نرم‌افزاری سریع", full
+            .replace("-preset medium", "-preset veryfast")
+            .replace("-c:v libvpx-vp9", "-c:v libvpx-vp9 -deadline good -cpu-used 4 -row-mt 1"))
+        return out
+    }
+}

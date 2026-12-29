@@ -80,6 +80,7 @@ class MainActivity : ComponentActivity() {
         var status by remember { mutableStateOf("") }
         var session by remember { mutableStateOf<FFmpegSession?>(null) }
         val scope = rememberCoroutineScope()
+        var fast by remember { mutableStateOf(true) }
         var pendingPick by remember { mutableStateOf(false) }
         var fullAccess by remember { mutableStateOf(hasFullAccess()) }
         val lifecycleOwner = LocalLifecycleOwner.current
@@ -194,6 +195,14 @@ class MainActivity : ComponentActivity() {
                             label = { Text(label) })
                     }
                 }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("⚡ حالت سریع / Fast mode", Modifier.weight(1f))
+                    Switch(checked = fast, onCheckedChange = { fast = it })
+                }
+                Text(if (fast && quality != Quality.MAX_COMPRESS)
+                    "اگر فرمت سازگار باشد فقط کانتینر عوض می‌شود. برای تغییر کدک، حالت سریع را خاموش کن."
+                    else "کدک‌ها دوباره انکد می‌شوند (کندتر).",
+                    style = MaterialTheme.typography.bodySmall)
                 target?.let { t ->
                     Text(when (CommandBuilder.qualityNote(t, quality)) {
                         "lossless" -> "خروجی بدون اتلاف واقعی است (lossless)."
@@ -216,16 +225,16 @@ class MainActivity : ComponentActivity() {
                         }
                         progress = 0f; status = "در حال تبدیل… / Converting…"
                         scope.launch(Dispatchers.IO) {
-                            runCatching { convert(uri, fmt, quality, kind) { p, s ->
+                            runCatching { convert(uri, fmt, quality, kind, fast) { p, s ->
                                 scope.launch(Dispatchers.Main) {
                                     if (p >= 0f) progress = p
-                                    session = s
+                                    if (s != null) session = s
                                 }
-                            } }.onSuccess { outSize ->
+                            } }.onSuccess { (outSize, method) ->
                                 withContext(Dispatchers.Main) {
                                     progress = -1f
                                     status = "تمام شد ✅ حجم: ${humanSize(inputSize)} ← ${humanSize(outSize)}" +
-                                        " (در گالری/پوشه‌ی FormatForge ذخیره شد)"
+                                        " (در گالری/پوشه‌ی FormatForge ذخیره شد)\nروش: $method"
                                 }
                             }.onFailure { e ->
                                 withContext(Dispatchers.Main) {
@@ -246,9 +255,9 @@ class MainActivity : ComponentActivity() {
 
     /** Copy in, really decode+re-encode with FFmpeg, save via MediaStore. */
     private suspend fun convert(
-        uri: Uri, fmt: OutputFormat, quality: Quality, kind: MediaKind?,
+        uri: Uri, fmt: OutputFormat, quality: Quality, kind: MediaKind?, fast: Boolean,
         onProgress: (Float, FFmpegSession?) -> Unit,
-    ): Long = withContext(Dispatchers.IO) {
+    ): Pair<Long, String> = withContext(Dispatchers.IO) {
         val base = queryName(uri).substringBeforeLast('.').ifBlank { "converted" }
         // No extra copy when the real path is resolvable (all-files access,
         // external-storage documents, media store rows). Otherwise stream
@@ -265,31 +274,49 @@ class MainActivity : ComponentActivity() {
         // Temp name keeps the real extension last (.tmp.avi, not .avi.tmp)
         // on BOTH save paths; CommandBuilder also passes explicit -f.
         val outFile = File(directDir ?: cacheDir, OutputNaming.tempName(base, fmt))
-        val durationMs = FFprobeKit.getMediaInformation(inFile.absolutePath)
-            .mediaInformation?.duration?.toDoubleOrNull()?.times(1000) ?: 0.0
-        val command = CommandBuilder.build(inFile.absolutePath, outFile.absolutePath, fmt, quality, kind)
-        val deferred = CompletableDeferred<Unit>()
-        val sess = FFmpegKit.executeAsync(command, { s ->
-            if (ReturnCode.isSuccess(s.returnCode)) deferred.complete(Unit)
-            else deferred.completeExceptionally(
-                IllegalStateException(
-                    if (ReturnCode.isCancel(s.returnCode)) "لغو شد"
-                    else "FFmpeg خطا داد: " + (s.allLogsAsString?.takeLast(300) ?: "")
-                )
-            )
-        }, null) { stats ->
-            if (durationMs > 0) onProgress(
-                (stats.time / durationMs).toFloat().coerceIn(0f, 1f), null
-            )
-        }
-        onProgress(-1f, sess)
-        deferred.await()
-        check(outFile.exists() && outFile.length() > 0) { "خروجی ساخته نشد" }
-        // Prove the output really is the target format, from its content.
-        val head = outFile.inputStream().use { readHead(it) }
-        val actual = Sniffer.sniff(head)
-        check(Sniffer.matches(actual, fmt)) {
-            "فرمت خروجی تأیید نشد ($actual)"
+        val info = FFprobeKit.getMediaInformation(inFile.absolutePath).mediaInformation
+        val durationMs = info?.duration?.toDoubleOrNull()?.times(1000) ?: 0.0
+        fun codec(type: String) = info?.streams?.firstOrNull { it.type == type }?.codec
+        val source = SourceInfo(codec("video"), codec("audio"), info?.bitrate?.toLongOrNull())
+        val attempts = Engine.plan(inFile.absolutePath, outFile.absolutePath, fmt, quality, kind, source, fast)
+        var method: String? = null
+        var lastError = ""
+        try {
+            for (attempt in attempts) {
+                outFile.delete()
+                onProgress(0f, null)
+                val done = CompletableDeferred<FFmpegSession>()
+                val sess = FFmpegKit.executeAsync(attempt.command, { done.complete(it) }, null) { stats ->
+                    if (durationMs > 0) onProgress(
+                        (stats.time / durationMs).toFloat().coerceIn(0f, 1f), null)
+                }
+                onProgress(-1f, sess)
+                val result = done.await()
+                // Cancel stops everything: never fall through to the next attempt.
+                check(!ReturnCode.isCancel(result.returnCode)) { "لغو شد" }
+                if (!ReturnCode.isSuccess(result.returnCode)) {
+                    lastError = "FFmpeg خطا داد: " + (result.allLogsAsString?.takeLast(300) ?: "")
+                    continue
+                }
+                if (!outFile.exists() || outFile.length() == 0L) {
+                    lastError = "خروجی ساخته نشد"
+                    continue
+                }
+                // Prove the output really is the target format, from its content.
+                val actual = Sniffer.sniff(outFile.inputStream().use { readHead(it) })
+                if (!Sniffer.matches(actual, fmt)) {
+                    lastError = "فرمت خروجی تأیید نشد ($actual)"
+                    continue
+                }
+                method = attempt.label
+                break
+            }
+            check(method != null) { lastError }
+        } finally {
+            if (method == null) {
+                outFile.delete()
+                if (directIn == null) inFile.delete()
+            }
         }
         val outLen = outFile.length()
         if (directDir != null) {
@@ -301,7 +328,7 @@ class MainActivity : ComponentActivity() {
             saveToMediaStore(outFile, OutputNaming.finalName(base, fmt), fmt)
         }
         if (directIn == null) inFile.delete()
-        outLen
+        outLen to method!!
     }
 
     private fun hasFullAccess(): Boolean =
