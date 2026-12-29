@@ -183,10 +183,15 @@ object OutputNaming {
         // suffix and extension) stays under the 255-byte file-name limit.
         val capped = StringBuilder()
         var bytes = 0
-        for (c in cleaned) {
-            val n = c.toString().toByteArray(Charsets.UTF_8).size
+        var i = 0
+        while (i < cleaned.length) {
+            val cp = cleaned.codePointAt(i)
+            val chars = Character.charCount(cp)
+            val piece = cleaned.substring(i, i + chars)
+            val n = piece.toByteArray(Charsets.UTF_8).size
             if (bytes + n > 120) break
-            capped.append(c); bytes += n
+            capped.append(piece); bytes += n
+            i += chars
         }
         val result = capped.toString().trim(' ', '.')
         return result.ifBlank { "converted" }
