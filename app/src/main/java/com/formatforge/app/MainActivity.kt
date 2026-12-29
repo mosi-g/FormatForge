@@ -1,6 +1,11 @@
 package com.formatforge.app
 
+import android.Manifest
 import android.content.ContentValues
+import android.content.Intent
+import android.provider.DocumentsContract
+import android.provider.Settings
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -16,12 +21,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.arthenica.ffmpegkit.FFmpegKit
 import com.arthenica.ffmpegkit.FFmpegSession
 import com.arthenica.ffmpegkit.FFprobeKit
@@ -71,6 +80,41 @@ class MainActivity : ComponentActivity() {
         var status by remember { mutableStateOf("") }
         var session by remember { mutableStateOf<FFmpegSession?>(null) }
         val scope = rememberCoroutineScope()
+        var pendingPick by remember { mutableStateOf(false) }
+        var fullAccess by remember { mutableStateOf(hasFullAccess()) }
+        val lifecycleOwner = LocalLifecycleOwner.current
+        DisposableEffect(lifecycleOwner) {
+            val obs = LifecycleEventObserver { _, e ->
+                if (e == Lifecycle.Event.ON_RESUME) fullAccess = hasFullAccess()
+            }
+            lifecycleOwner.lifecycle.addObserver(obs)
+            onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+        }
+        var launchPicker: () -> Unit = {}
+        val permLauncher = rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestMultiplePermissions()
+        ) { grants ->
+            if (grants.values.all { it }) {
+                if (pendingPick) launchPicker()
+            } else {
+                status = "مجوز فایل‌ها داده نشد؛ برای خواندن و ذخیره‌ی فایل تبدیل‌شده لازم است. " +
+                    "از تنظیمات گوشی به FormatForge مجوز فایل/رسانه بده. / " +
+                    "File permission denied; grant FormatForge file/media access in Settings."
+            }
+            pendingPick = false
+        }
+        fun neededPermissions(): Array<String> = when {
+            Build.VERSION.SDK_INT >= 33 -> arrayOf(
+                Manifest.permission.READ_MEDIA_IMAGES,
+                Manifest.permission.READ_MEDIA_VIDEO,
+                Manifest.permission.READ_MEDIA_AUDIO)
+            Build.VERSION.SDK_INT >= 29 -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+            else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        }
+        fun hasPermissions(): Boolean = neededPermissions().all {
+            checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
+        }
 
         val picker = rememberLauncherForActivityResult(
             ActivityResultContracts.OpenDocument()
@@ -91,6 +135,8 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        launchPicker = { picker.launch(arrayOf("video/*", "image/*", "audio/*")) }
+
         Column(
             Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -98,9 +144,23 @@ class MainActivity : ComponentActivity() {
             Text("FormatForge", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
             Text("تبدیل واقعی فرمت روی گوشی، بدون آپلود / Real on-device conversion, no upload")
             Text(stringResource(R.string.formats_note), style = MaterialTheme.typography.bodySmall)
-            Button(onClick = {
-                picker.launch(arrayOf("video/*", "image/*", "audio/*"))
-            }) { Text("انتخاب فایل / Pick file") }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (fullAccess) "دسترسی به فایل‌ها فعال است ✅ / File access is on"
+                    else "دسترسی به فایل‌ها / File access",
+                    modifier = Modifier.weight(1f))
+                if (!fullAccess && Build.VERSION.SDK_INT >= 30) {
+                    OutlinedButton(onClick = { requestFullAccess() }) {
+                        Text("دادن دسترسی / Grant")
+                    }
+                }
+            }
+            if (!fullAccess) {
+                Text("برای خواندن فایل از هر پوشه‌ای / To read files from any folder",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Button(onClick = { launchPicker() }) { Text("انتخاب فایل / Pick file") }
 
             if (picked != null) {
                 Card(Modifier.fillMaxWidth()) {
@@ -165,7 +225,7 @@ class MainActivity : ComponentActivity() {
                                 withContext(Dispatchers.Main) {
                                     progress = -1f
                                     status = "تمام شد ✅ حجم: ${humanSize(inputSize)} ← ${humanSize(outSize)}" +
-                                        " (در پوشه‌ی دانلود/گالری ذخیره شد)"
+                                        " (در گالری/پوشه‌ی FormatForge ذخیره شد)"
                                 }
                             }.onFailure { e ->
                                 withContext(Dispatchers.Main) {
@@ -190,11 +250,20 @@ class MainActivity : ComponentActivity() {
         onProgress: (Float, FFmpegSession?) -> Unit,
     ): Long = withContext(Dispatchers.IO) {
         val base = queryName(uri).substringBeforeLast('.').ifBlank { "converted" }
-        val inFile = File(cacheDir, "input.bin")
-        contentResolver.openInputStream(uri)?.use { input ->
-            inFile.outputStream().use { input.copyTo(it) }
-        } ?: error("فایل خوانده نشد")
-        val outFile = File(cacheDir, "$base.${fmt.ext}")
+        // No extra copy when the real path is resolvable (all-files access,
+        // external-storage documents, media store rows). Otherwise stream
+        // the SAF copy with a large buffer; never load the file into memory.
+        val directIn = resolveRealPath(uri)?.takeIf { it.isFile && it.canRead() }
+        val inFile = directIn ?: File(cacheDir, "input.bin").also { tmp ->
+            contentResolver.openInputStream(uri)?.use { input ->
+                tmp.outputStream().buffered(1 shl 20).use { input.copyTo(it, 1 shl 20) }
+            } ?: error("فایل خوانده نشد")
+        }
+        // With all-files access FFmpeg writes straight to the final folder
+        // (temp name, renamed after verification); otherwise cache + MediaStore.
+        val directDir = if (hasFullAccess()) publicDirFor(fmt.kind) else null
+        val outFile = if (directDir != null) File(directDir, ".$base.${fmt.ext}.tmp")
+                      else File(cacheDir, "$base.${fmt.ext}")
         val durationMs = FFprobeKit.getMediaInformation(inFile.absolutePath)
             .mediaInformation?.duration?.toDoubleOrNull()?.times(1000) ?: 0.0
         val command = CommandBuilder.build(inFile.absolutePath, outFile.absolutePath, fmt, quality, kind)
@@ -221,8 +290,74 @@ class MainActivity : ComponentActivity() {
         check(Sniffer.matches(actual, fmt)) {
             "فرمت خروجی تأیید نشد ($actual)"
         }
-        saveToMediaStore(outFile, "$base.${fmt.ext}", fmt)
-        outFile.length()
+        val outLen = outFile.length()
+        if (directDir != null) {
+            val dest = uniqueFile(directDir, base, fmt.ext)
+            check(outFile.renameTo(dest)) { "ذخیره‌سازی ممکن نشد" }
+            // Make it visible to gallery apps.
+            sendBroadcast(Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE, Uri.fromFile(dest)))
+        } else {
+            saveToMediaStore(outFile, "$base.${fmt.ext}", fmt)
+        }
+        if (directIn == null) inFile.delete()
+        outLen
+    }
+
+    private fun hasFullAccess(): Boolean =
+        Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()
+
+    private fun requestFullAccess() {
+        if (Build.VERSION.SDK_INT < 30) return
+        runCatching {
+            startActivity(Intent(
+                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                Uri.parse("package:$packageName")))
+        }.onFailure {
+            runCatching {
+                startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+            }
+        }
+    }
+
+    /** Real file behind a picker Uri, when storage access allows it. */
+    private fun resolveRealPath(uri: Uri): File? {
+        // SAF external-storage document: primary:Download/x.mkv, SD cards too.
+        if (DocumentsContract.isDocumentUri(this, uri) &&
+            uri.authority == "com.android.externalstorage.documents") {
+            val docId = DocumentsContract.getDocumentId(uri)
+            val split = docId.split(":", limit = 2)
+            if (split.size == 2) {
+                val root = if (split[0] == "primary")
+                    Environment.getExternalStorageDirectory()
+                else File("/storage/${split[0]}")
+                return File(root, split[1])
+            }
+        }
+        // MediaStore row: DATA column (readable with all-files access).
+        runCatching {
+            contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DATA),
+                null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0)?.let { return File(it) }
+            }
+        }
+        if (uri.scheme == "file") uri.path?.let { return File(it) }
+        return null
+    }
+
+    private fun publicDirFor(kind: MediaKind): File? {
+        val type = when (kind) {
+            MediaKind.IMAGE -> Environment.DIRECTORY_PICTURES
+            MediaKind.VIDEO -> Environment.DIRECTORY_MOVIES
+            MediaKind.AUDIO -> Environment.DIRECTORY_MUSIC
+        }
+        val dir = File(Environment.getExternalStoragePublicDirectory(type), "FormatForge")
+        return if (dir.exists() || dir.mkdirs()) dir else null
+    }
+
+    private fun uniqueFile(dir: File, base: String, ext: String): File {
+        var f = File(dir, "$base.$ext"); var i = 1
+        while (f.exists()) { f = File(dir, "$base ($i).$ext"); i++ }
+        return f
     }
 
     private fun saveToMediaStore(file: File, name: String, fmt: OutputFormat) {
@@ -235,8 +370,14 @@ class MainActivity : ComponentActivity() {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
             put(MediaStore.MediaColumns.MIME_TYPE, fmt.mime)
             if (Build.VERSION.SDK_INT >= 29) {
-                put(MediaStore.MediaColumns.RELATIVE_PATH,
-                    Environment.DIRECTORY_DOWNLOADS + "/FormatForge")
+                // Each collection only allows its own primary directories:
+                // Images -> Pictures, Video -> Movies, Audio -> Music.
+                // (Download under Images threw IllegalArgumentException.)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, when (fmt.kind) {
+                    MediaKind.IMAGE -> Environment.DIRECTORY_PICTURES + "/FormatForge"
+                    MediaKind.VIDEO -> Environment.DIRECTORY_MOVIES + "/FormatForge"
+                    MediaKind.AUDIO -> Environment.DIRECTORY_MUSIC + "/FormatForge"
+                })
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
         }
