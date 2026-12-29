@@ -10,50 +10,53 @@ data class OutputFormat(
     val ext: String,
     val kind: MediaKind,
     val mime: String,
+    /** Explicit FFmpeg muxer for `-f`, so output never depends on the
+     *  file name (temp files used to end in .tmp and FFmpeg refused). */
+    val ffmpegFormat: String,
     val lossless: Boolean = false,
 )
 
 object FormatCatalog {
     val video = listOf(
-        OutputFormat("mp4", MediaKind.VIDEO, "video/mp4"),
-        OutputFormat("mkv", MediaKind.VIDEO, "video/x-matroska"),
-        OutputFormat("webm", MediaKind.VIDEO, "video/webm"),
-        OutputFormat("mov", MediaKind.VIDEO, "video/quicktime"),
-        OutputFormat("avi", MediaKind.VIDEO, "video/x-msvideo"),
-        OutputFormat("3gp", MediaKind.VIDEO, "video/3gpp"),
-        OutputFormat("ts", MediaKind.VIDEO, "video/mp2t"),
-        OutputFormat("gif", MediaKind.VIDEO, "image/gif"),
-        OutputFormat("wmv", MediaKind.VIDEO, "video/x-ms-wmv"),
-        OutputFormat("flv", MediaKind.VIDEO, "video/x-flv"),
-        OutputFormat("mpg", MediaKind.VIDEO, "video/mpeg"),
-        OutputFormat("m4v", MediaKind.VIDEO, "video/x-m4v"),
-        OutputFormat("ogv", MediaKind.VIDEO, "video/ogg"),
-        OutputFormat("vob", MediaKind.VIDEO, "video/dvd"),
+        OutputFormat("mp4", MediaKind.VIDEO, "video/mp4", "mp4"),
+        OutputFormat("mkv", MediaKind.VIDEO, "video/x-matroska", "matroska"),
+        OutputFormat("webm", MediaKind.VIDEO, "video/webm", "webm"),
+        OutputFormat("mov", MediaKind.VIDEO, "video/quicktime", "mov"),
+        OutputFormat("avi", MediaKind.VIDEO, "video/x-msvideo", "avi"),
+        OutputFormat("3gp", MediaKind.VIDEO, "video/3gpp", "3gp"),
+        OutputFormat("ts", MediaKind.VIDEO, "video/mp2t", "mpegts"),
+        OutputFormat("gif", MediaKind.VIDEO, "image/gif", "gif"),
+        OutputFormat("wmv", MediaKind.VIDEO, "video/x-ms-wmv", "asf"),
+        OutputFormat("flv", MediaKind.VIDEO, "video/x-flv", "flv"),
+        OutputFormat("mpg", MediaKind.VIDEO, "video/mpeg", "mpeg"),
+        OutputFormat("m4v", MediaKind.VIDEO, "video/x-m4v", "ipod"),
+        OutputFormat("ogv", MediaKind.VIDEO, "video/ogg", "ogg"),
+        OutputFormat("vob", MediaKind.VIDEO, "video/dvd", "vob"),
     )
     val image = listOf(
-        OutputFormat("jpg", MediaKind.IMAGE, "image/jpeg"),
-        OutputFormat("png", MediaKind.IMAGE, "image/png", lossless = true),
-        OutputFormat("webp", MediaKind.IMAGE, "image/webp"),
-        OutputFormat("bmp", MediaKind.IMAGE, "image/bmp", lossless = true),
-        OutputFormat("tiff", MediaKind.IMAGE, "image/tiff", lossless = true),
-        OutputFormat("gif", MediaKind.IMAGE, "image/gif"),
-        OutputFormat("ico", MediaKind.IMAGE, "image/x-icon"),
-        OutputFormat("tga", MediaKind.IMAGE, "image/x-tga", lossless = true),
-        OutputFormat("ppm", MediaKind.IMAGE, "image/x-portable-pixmap", lossless = true),
-        OutputFormat("jp2", MediaKind.IMAGE, "image/jp2"),
+        OutputFormat("jpg", MediaKind.IMAGE, "image/jpeg", "image2"),
+        OutputFormat("png", MediaKind.IMAGE, "image/png", "image2", lossless = true),
+        OutputFormat("webp", MediaKind.IMAGE, "image/webp", "image2"),
+        OutputFormat("bmp", MediaKind.IMAGE, "image/bmp", "image2", lossless = true),
+        OutputFormat("tiff", MediaKind.IMAGE, "image/tiff", "image2", lossless = true),
+        OutputFormat("gif", MediaKind.IMAGE, "image/gif", "gif"),
+        OutputFormat("ico", MediaKind.IMAGE, "image/x-icon", "ico"),
+        OutputFormat("tga", MediaKind.IMAGE, "image/x-tga", "image2", lossless = true),
+        OutputFormat("ppm", MediaKind.IMAGE, "image/x-portable-pixmap", "image2", lossless = true),
+        OutputFormat("jp2", MediaKind.IMAGE, "image/jp2", "image2"),
     )
     val audio = listOf(
-        OutputFormat("mp3", MediaKind.AUDIO, "audio/mpeg"),
-        OutputFormat("m4a", MediaKind.AUDIO, "audio/mp4"),
-        OutputFormat("aac", MediaKind.AUDIO, "audio/aac"),
-        OutputFormat("ogg", MediaKind.AUDIO, "audio/ogg"),
-        OutputFormat("opus", MediaKind.AUDIO, "audio/opus"),
-        OutputFormat("flac", MediaKind.AUDIO, "audio/flac", lossless = true),
-        OutputFormat("wav", MediaKind.AUDIO, "audio/wav", lossless = true),
-        OutputFormat("aiff", MediaKind.AUDIO, "audio/aiff", lossless = true),
-        OutputFormat("wma", MediaKind.AUDIO, "audio/x-ms-wma"),
-        OutputFormat("amr", MediaKind.AUDIO, "audio/amr"),
-        OutputFormat("spx", MediaKind.AUDIO, "audio/ogg"),
+        OutputFormat("mp3", MediaKind.AUDIO, "audio/mpeg", "mp3"),
+        OutputFormat("m4a", MediaKind.AUDIO, "audio/mp4", "ipod"),
+        OutputFormat("aac", MediaKind.AUDIO, "audio/aac", "adts"),
+        OutputFormat("ogg", MediaKind.AUDIO, "audio/ogg", "ogg"),
+        OutputFormat("opus", MediaKind.AUDIO, "audio/opus", "opus"),
+        OutputFormat("flac", MediaKind.AUDIO, "audio/flac", "flac", lossless = true),
+        OutputFormat("wav", MediaKind.AUDIO, "audio/wav", "wav", lossless = true),
+        OutputFormat("aiff", MediaKind.AUDIO, "audio/aiff", "aiff", lossless = true),
+        OutputFormat("wma", MediaKind.AUDIO, "audio/x-ms-wma", "asf"),
+        OutputFormat("amr", MediaKind.AUDIO, "audio/amr", "amr"),
+        OutputFormat("spx", MediaKind.AUDIO, "audio/ogg", "ogg"),
     )
     fun forKind(kind: MediaKind): List<OutputFormat> = when (kind) {
         MediaKind.VIDEO -> video + audio // video can also extract audio
@@ -159,6 +162,17 @@ object Sniffer {
     }
 }
 
+/**
+ * Output file naming. The temp file keeps the real extension last
+ * (".name.tmp.avi", never ".name.avi.tmp") so anything that does look
+ * at the name still sees the true format; it is renamed to the final
+ * name only after the content check passes.
+ */
+object OutputNaming {
+    fun tempName(base: String, target: OutputFormat) = ".$base.tmp.${target.ext}"
+    fun finalName(base: String, target: OutputFormat) = "$base.${target.ext}"
+}
+
 object CommandBuilder {
     private fun q(path: String) = "'" + path.replace("'", "'\\''") + "'"
 
@@ -194,7 +208,7 @@ object CommandBuilder {
                     "-c:a", "aac", "-b:a", audioBitrate(quality))
                 "ts" -> args += listOf("-c:v", "libx264", "-preset", "medium",
                     "-crf", crf.toString(), "-pix_fmt", "yuv420p",
-                    "-c:a", "aac", "-b:a", audioBitrate(quality), "-f", "mpegts")
+                    "-c:a", "aac", "-b:a", audioBitrate(quality))
                 "gif" -> {
                     val fps = when (quality) {
                         Quality.LOSSLESS_OR_NEAR -> 15
@@ -218,13 +232,13 @@ object CommandBuilder {
                         "-loop", "0", "-an")
                 }
                 "wmv" -> args += listOf("-c:v", "wmv2", "-q:v", qscale,
-                    "-c:a", "wmav2", "-b:a", audioBitrate(quality), "-f", "asf")
+                    "-c:a", "wmav2", "-b:a", audioBitrate(quality))
                 "flv" -> args += listOf("-c:v", "flv", "-q:v", qscale,
                     "-c:a", "libmp3lame", "-b:a", audioBitrate(quality))
                 "mpg" -> args += listOf("-c:v", "mpeg2video", "-q:v", qscale,
-                    "-c:a", "mp2", "-b:a", audioBitrate(quality), "-f", "mpeg")
+                    "-c:a", "mp2", "-b:a", audioBitrate(quality))
                 "vob" -> args += listOf("-c:v", "mpeg2video", "-q:v", qscale,
-                    "-c:a", "ac3", "-b:a", audioBitrate(quality), "-f", "vob")
+                    "-c:a", "ac3", "-b:a", audioBitrate(quality))
                 "ogv" -> args += listOf("-c:v", "libtheora", "-q:v",
                     when (quality) {
                         Quality.LOSSLESS_OR_NEAR -> "9"
@@ -252,8 +266,7 @@ object CommandBuilder {
                             Quality.BALANCED -> "128k"
                             Quality.MAX_COMPRESS -> "64k"
                         }, "-vbr", "on")
-                    "wma" -> args += listOf("-c:a", "wmav2", "-b:a", audioBitrate(quality),
-                        "-f", "asf")
+                    "wma" -> args += listOf("-c:a", "wmav2", "-b:a", audioBitrate(quality))
                     "amr" -> args += listOf("-c:a", "libopencore_amrnb",
                         "-ar", "8000", "-ac", "1", "-b:a",
                         when (quality) {
@@ -270,7 +283,7 @@ object CommandBuilder {
                     "flac" -> args += listOf("-c:a", "flac", "-compression_level",
                         if (quality == Quality.MAX_COMPRESS) "12" else "8")
                     "wav" -> args += listOf("-c:a", "pcm_s16le")
-                    "aiff" -> args += listOf("-c:a", "pcm_s16be", "-f", "aiff")
+                    "aiff" -> args += listOf("-c:a", "pcm_s16be")
                 }
             }
             MediaKind.IMAGE -> {
@@ -294,7 +307,7 @@ object CommandBuilder {
                         q("scale='min(640,iw)':-1:flags=lanczos"), "-c:v", "gif")
                     "ico" -> args += listOf("-vf", q(
                         "scale='min(256,iw)':'min(256,ih)':force_original_aspect_ratio=decrease"),
-                        "-c:v", "bmp", "-f", "ico")
+                        "-c:v", "bmp")
                     "tga" -> args += listOf("-c:v", "targa", "-rle",
                         if (quality == Quality.MAX_COMPRESS) "1" else "0")
                     "ppm" -> args += listOf("-c:v", "ppm")
@@ -302,6 +315,10 @@ object CommandBuilder {
                 }
             }
         }
+        // Explicit muxer: never let FFmpeg guess from the file name.
+        // (The all-files temp name used to end in .tmp, which FFmpeg
+        // rejected with "Unable to choose an output format".)
+        args += listOf("-f", target.ffmpegFormat)
         args += q(output)
         return args.joinToString(" ")
     }

@@ -95,6 +95,39 @@ class ConvertLogicTest {
         assertTrue(cmd.contains("fps=8"))
     }
 
+    @Test fun tempNameKeepsRealExtensionLast() {
+        // Regression: ".name.avi.tmp" made FFmpeg refuse the output
+        // ("Unable to choose an output format ... .tmp").
+        for (f in FormatCatalog.video + FormatCatalog.image + FormatCatalog.audio) {
+            val tmp = OutputNaming.tempName("movie", f)
+            assertEquals(".movie.tmp.${f.ext}", tmp)
+            assertTrue(tmp.endsWith(".${f.ext}"))
+            assertFalse(tmp.endsWith(".tmp"))
+            assertEquals("movie.${f.ext}", OutputNaming.finalName("movie", f))
+        }
+    }
+
+    @Test fun everyCommandPassesExplicitMuxer() {
+        for (f in FormatCatalog.video + FormatCatalog.image + FormatCatalog.audio) {
+            assertTrue("${f.ext} muxer", f.ffmpegFormat.isNotBlank())
+            // Even a .tmp output name must work: -f decides, not the name.
+            val cmd = CommandBuilder.build("/in/x", "/out/.y.tmp", f,
+                Quality.BALANCED, f.kind)
+            assertTrue("${f.ext}: $cmd", cmd.contains("-f ${f.ffmpegFormat} "))
+            assertEquals("${f.ext} one -f", 1,
+                cmd.split(" -f ").size - 1)
+            assertTrue(cmd.endsWith("'/out/.y.tmp'"))
+        }
+        // The two reported failures, explicitly:
+        val avi = FormatCatalog.video.first { it.ext == "avi" }
+        assertTrue(CommandBuilder.build("/in/a.mp4",
+            "/out/.a.tmp.avi", avi, Quality.BALANCED).contains("-f avi "))
+        val gif = FormatCatalog.image.first { it.ext == "gif" }
+        assertTrue(CommandBuilder.build("/in/a.jpg",
+            "/out/.a.tmp.gif", gif, Quality.BALANCED, MediaKind.IMAGE)
+            .contains("-f gif "))
+    }
+
     @Test fun outputMatchesByContent() {
         val wmv = FormatCatalog.video.first { it.ext == "wmv" }
         assertTrue(Sniffer.matches("asf", wmv))

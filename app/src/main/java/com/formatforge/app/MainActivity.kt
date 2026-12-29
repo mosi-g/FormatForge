@@ -262,8 +262,9 @@ class MainActivity : ComponentActivity() {
         // With all-files access FFmpeg writes straight to the final folder
         // (temp name, renamed after verification); otherwise cache + MediaStore.
         val directDir = if (hasFullAccess()) publicDirFor(fmt.kind) else null
-        val outFile = if (directDir != null) File(directDir, ".$base.${fmt.ext}.tmp")
-                      else File(cacheDir, "$base.${fmt.ext}")
+        // Temp name keeps the real extension last (.tmp.avi, not .avi.tmp)
+        // on BOTH save paths; CommandBuilder also passes explicit -f.
+        val outFile = File(directDir ?: cacheDir, OutputNaming.tempName(base, fmt))
         val durationMs = FFprobeKit.getMediaInformation(inFile.absolutePath)
             .mediaInformation?.duration?.toDoubleOrNull()?.times(1000) ?: 0.0
         val command = CommandBuilder.build(inFile.absolutePath, outFile.absolutePath, fmt, quality, kind)
@@ -297,7 +298,7 @@ class MainActivity : ComponentActivity() {
             // Make it visible to gallery apps.
             sendBroadcast(Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE, Uri.fromFile(dest)))
         } else {
-            saveToMediaStore(outFile, "$base.${fmt.ext}", fmt)
+            saveToMediaStore(outFile, OutputNaming.finalName(base, fmt), fmt)
         }
         if (directIn == null) inFile.delete()
         outLen
