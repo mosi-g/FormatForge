@@ -19,6 +19,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import com.arthenica.ffmpegkit.FFmpegKit
 import com.arthenica.ffmpegkit.FFmpegSession
 import com.arthenica.ffmpegkit.FFprobeKit
@@ -29,7 +32,29 @@ import java.io.File
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MaterialTheme { ConverterScreen() } }
+        setContent {
+            val dark = isSystemInDarkTheme()
+            val scheme = if (dark) darkColorScheme(
+                primary = Color(0xFFB7A6FF), onPrimary = Color(0xFF1D1440),
+                background = Color(0xFF101018), onBackground = Color(0xFFF2F0FA),
+                surface = Color(0xFF1A1A26), onSurface = Color(0xFFF2F0FA),
+                surfaceVariant = Color(0xFF262638), onSurfaceVariant = Color(0xFFD8D4EC),
+                secondaryContainer = Color(0xFF4A3FA3), onSecondaryContainer = Color(0xFFFFFFFF),
+                outline = Color(0xFF8A86A8),
+            ) else lightColorScheme(
+                primary = Color(0xFF5B4BC4), onPrimary = Color(0xFFFFFFFF),
+                background = Color(0xFFF6F5FB), onBackground = Color(0xFF17142A),
+                surface = Color(0xFFFFFFFF), onSurface = Color(0xFF17142A),
+                surfaceVariant = Color(0xFFE7E4F5), onSurfaceVariant = Color(0xFF37324F),
+                secondaryContainer = Color(0xFFDCD4FF), onSecondaryContainer = Color(0xFF241A5E),
+                outline = Color(0xFF6E6890),
+            )
+            MaterialTheme(colorScheme = scheme) {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    ConverterScreen()
+                }
+            }
+        }
     }
 
     @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
@@ -70,7 +95,7 @@ class MainActivity : ComponentActivity() {
             Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Text("FormatForge", style = MaterialTheme.typography.headlineMedium)
+            Text("FormatForge", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
             Text("تبدیل واقعی فرمت روی گوشی، بدون آپلود / Real on-device conversion, no upload")
             Text(stringResource(R.string.formats_note), style = MaterialTheme.typography.bodySmall)
             Button(onClick = {
@@ -78,12 +103,17 @@ class MainActivity : ComponentActivity() {
             }) { Text("انتخاب فایل / Pick file") }
 
             if (picked != null) {
-                Text("فایل: $fileName")
-                Text("فرمت واقعی (از روی محتوا): ${sniffed ?: "?"}  •  حجم: ${humanSize(inputSize)}")
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(fileName, fontWeight = FontWeight.SemiBold)
+                        Text("فرمت واقعی (از روی محتوا): ${sniffed ?: "?"}  •  حجم: ${humanSize(inputSize)}",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             }
 
             kind?.let { k ->
-                Text("فرمت خروجی / Output format")
+                Text("فرمت خروجی / Output format", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FormatCatalog.forKind(k).forEach { fmt ->
                         FilterChip(
@@ -93,7 +123,7 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 }
-                Text("کیفیت / Quality")
+                Text("کیفیت / Quality", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(
                         Quality.LOSSLESS_OR_NEAR to "بدون افت محسوس",
@@ -121,6 +151,9 @@ class MainActivity : ComponentActivity() {
                     enabled = picked != null && target != null,
                     onClick = {
                         val uri = picked!!; val fmt = target!!
+                        if (inputSize > 1_000_000_000L) {
+                            status = "⚠️ فایل بزرگه (${humanSize(inputSize)})؛ تبدیل روی گوشی طول می‌کشه و فضای خالی کافی لازم داره. / Large file: conversion may take a while and needs free space."
+                        }
                         progress = 0f; status = "در حال تبدیل… / Converting…"
                         scope.launch(Dispatchers.IO) {
                             runCatching { convert(uri, fmt, quality, kind) { p, s ->
@@ -137,14 +170,17 @@ class MainActivity : ComponentActivity() {
                             }.onFailure { e ->
                                 withContext(Dispatchers.Main) {
                                     progress = -1f
-                                    status = "خطا: ${e.message ?: "تبدیل ناموفق بود"}"
+                                    status = "خطا: ${e.javaClass.simpleName}: ${e.message ?: "تبدیل ناموفق بود"}" +
+                                        (e.cause?.let { "\nعلت: ${it.javaClass.simpleName}: ${it.message}" } ?: "")
                                 }
                             }
                         }
                     }
                 ) { Text("تبدیل کن / Convert") }
             }
-            if (status.isNotEmpty()) Text(status)
+            if (status.isNotEmpty()) Card(Modifier.fillMaxWidth()) {
+                Text(status, Modifier.padding(14.dp))
+            }
         }
     }
 
