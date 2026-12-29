@@ -1,5 +1,47 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">FormatForge</string>
+    <string name="tagline">تبدیل واقعی فرمت روی گوشی، بدون آپلود.</string>
     <string name="formats_note">ویدیو: MP4 MKV WebM MOV AVI 3GP TS GIF WMV FLV MPG M4V OGV VOB · عکس: JPG PNG WebP BMP TIFF GIF ICO TGA PPM JP2 · صوت: MP3 M4A AAC OGG Opus FLAC WAV AIFF WMA AMR SPX</string>
+    <string name="step_pick">۱ · انتخاب فایل</string>
+    <string name="step_format">۲ · فرمت خروجی و کیفیت</string>
+    <string name="step_convert">۳ · تبدیل</string>
+    <string name="file_access">دسترسی به فایل‌ها</string>
+    <string name="file_access_on">دسترسی به فایل‌ها فعال است ✅</string>
+    <string name="file_access_note">برای خواندن فایل از هر پوشه‌ای</string>
+    <string name="grant">دادن دسترسی</string>
+    <string name="pick_file">انتخاب فایل</string>
+    <string name="real_format_size">فرمت واقعی (از روی محتوا): %1$s · حجم: %2$s</string>
+    <string name="unsupported">نوع فایل شناخته نشد</string>
+    <string name="output_format">فرمت خروجی</string>
+    <string name="quality">کیفیت</string>
+    <string name="quality_near">بدون افت محسوس</string>
+    <string name="quality_balanced">متعادل</string>
+    <string name="quality_max">حداکثر فشرده‌سازی</string>
+    <string name="fast_mode">⚡ حالت سریع</string>
+    <string name="fast_on_note">اگر کدک‌ها با کانتینر تازه سازگار باشند فقط کانتینر عوض می‌شود و تصویر/صدای اصلی حفظ می‌شود. برای تغییر اجباری کدک، حالت سریع را خاموش کن.</string>
+    <string name="fast_off_note">کدک‌ها دوباره انکد می‌شوند (کندتر).</string>
+    <string name="note_lossless">خروجی بدون اتلاف واقعی است (lossless).</string>
+    <string name="note_near">بدون افت محسوس؛ «بدون کاهش کیفیت» مطلق فقط برای فرمت‌های lossless ممکن است.</string>
+    <string name="note_lossy">فشرده‌سازی با افت کیفیت کنترل‌شده.</string>
+    <string name="cancel">لغو</string>
+    <string name="convert">تبدیل کن</string>
+    <string name="converting">در حال تبدیل…</string>
+    <string name="progress_percent">%1$d%%</string>
+    <string name="large_file">⚠️ فایل بزرگه (%1$s)؛ تبدیل روی گوشی طول می‌کشه و فضای خالی کافی لازم داره.</string>
+    <string name="done">تمام شد ✅ حجم: %1$s ← %2$s (در پوشه‌ی FormatForge ذخیره شد)\nروش: %3$s</string>
+    <string name="method_remux">سریع: تغییر کانتینر، تصویر/صدای اصلی تا حد ممکن حفظ شد</string>
+    <string name="method_hardware">انکودر سخت‌افزاری گوشی</string>
+    <string name="method_fast_software">انکد نرم‌افزاری سریع</string>
+    <string name="method_full">تبدیل کامل (انکد دوباره)</string>
+    <string name="error_line">خطا: %1$s</string>
+    <string name="cause_line">علت: %1$s</string>
+    <string name="err_read">فایل خوانده نشد</string>
+    <string name="err_cancelled">لغو شد</string>
+    <string name="err_ffmpeg">FFmpeg خطا داد: %1$s</string>
+    <string name="err_no_output">خروجی ساخته نشد</string>
+    <string name="err_verify">فرمت خروجی تأیید نشد (%1$s)</string>
+    <string name="err_save">ذخیره‌سازی ممکن نشد</string>
+    <string name="err_free_space">فضای خالی کافی نیست: %1$s خالی است و حدود %2$s لازم است. کمی فضا خالی کن و دوباره تلاش کن.</string>
+    <string name="err_unknown">تبدیل ناموفق بود</string>
 </resources>

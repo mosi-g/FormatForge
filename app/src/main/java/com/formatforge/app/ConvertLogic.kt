@@ -169,11 +169,41 @@ object Sniffer {
  * name only after the content check passes.
  */
 object OutputNaming {
-    fun tempName(base: String, target: OutputFormat) = ".$base.tmp.${target.ext}"
-    fun finalName(base: String, target: OutputFormat) = "$base.${target.ext}"
+    /**
+     * A display name is untrusted input: it can contain path separators,
+     * "..", control characters or be absurdly long. Reduce it to a safe
+     * single file-name component before it ever touches the file system.
+     */
+    fun sanitizeBase(raw: String): String {
+        val cleaned = raw.substringAfterLast('/').substringAfterLast('\\')
+            .map { c -> if (c.isISOControl() || c in "/\\:*?\"<>|") '_' else c }
+            .joinToString("")
+            .trim(' ', '.')
+        // Cap by UTF-8 bytes, not chars, so the temp name (with its
+        // suffix and extension) stays under the 255-byte file-name limit.
+        val capped = StringBuilder()
+        var bytes = 0
+        for (c in cleaned) {
+            val n = c.toString().toByteArray(Charsets.UTF_8).size
+            if (bytes + n > 120) break
+            capped.append(c); bytes += n
+        }
+        val result = capped.toString().trim(' ', '.')
+        return result.ifBlank { "converted" }
+    }
+
+    fun tempName(base: String, target: OutputFormat, unique: String = ""): String {
+        val suffix = if (unique.isBlank()) "" else "-$unique"
+        return ".${sanitizeBase(base)}$suffix.tmp.${target.ext}"
+    }
+    fun finalName(base: String, target: OutputFormat) =
+        "${sanitizeBase(base)}.${target.ext}"
 }
 
 object CommandBuilder {
+    // yuv420p encoders reject odd dimensions ("width not divisible by 2").
+    private const val EVEN_SCALE = "scale=trunc(iw/2)*2:trunc(ih/2)*2"
+
     private fun q(path: String) = "'" + path.replace("'", "'\\''") + "'"
 
     /**
@@ -199,14 +229,14 @@ object CommandBuilder {
         }
         when (target.kind) {
             MediaKind.VIDEO -> when (target.ext) {
-                "webm" -> args += listOf("-c:v", "libvpx-vp9", "-crf", crf.toString(),
+                "webm" -> args += listOf("-vf", EVEN_SCALE, "-c:v", "libvpx-vp9", "-crf", crf.toString(),
                     "-b:v", "0", "-c:a", "libopus", "-b:a", audioBitrate(quality))
                 "avi" -> args += listOf("-c:v", "mpeg4", "-q:v", qscale,
                     "-c:a", "libmp3lame", "-b:a", audioBitrate(quality))
-                "3gp" -> args += listOf("-c:v", "libx264", "-preset", "medium",
+                "3gp" -> args += listOf("-vf", EVEN_SCALE, "-c:v", "libx264", "-preset", "medium",
                     "-crf", crf.toString(), "-pix_fmt", "yuv420p",
                     "-c:a", "aac", "-b:a", audioBitrate(quality))
-                "ts" -> args += listOf("-c:v", "libx264", "-preset", "medium",
+                "ts" -> args += listOf("-vf", EVEN_SCALE, "-c:v", "libx264", "-preset", "medium",
                     "-crf", crf.toString(), "-pix_fmt", "yuv420p",
                     "-c:a", "aac", "-b:a", audioBitrate(quality))
                 "gif" -> {
@@ -247,7 +277,7 @@ object CommandBuilder {
                     },
                     "-c:a", "libvorbis", "-b:a", audioBitrate(quality))
                 else -> { // mp4, mkv, mov, m4v
-                    args += listOf("-c:v", "libx264", "-preset", "medium",
+                    args += listOf("-vf", EVEN_SCALE, "-c:v", "libx264", "-preset", "medium",
                         "-crf", crf.toString(), "-pix_fmt", "yuv420p",
                         "-c:a", "aac", "-b:a", audioBitrate(quality))
                     if (target.ext in setOf("mp4", "mov", "m4v"))
@@ -332,6 +362,8 @@ object CommandBuilder {
     /** Honest quality note: absolute lossless only for lossless targets. */
     fun qualityNote(target: OutputFormat, quality: Quality): String = when {
         target.lossless -> "lossless"
+        // WebP at top quality is encoded with -lossless 1.
+        target.ext == "webp" && quality == Quality.LOSSLESS_OR_NEAR -> "lossless"
         quality == Quality.LOSSLESS_OR_NEAR -> "near-lossless"
         else -> "lossy"
     }

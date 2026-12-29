@@ -3,86 +3,125 @@ package com.formatforge.app
 import android.Manifest
 import android.content.ContentValues
 import android.content.Intent
-import android.provider.DocumentsContract
-import android.provider.Settings
 import android.content.pm.PackageManager
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.StatFs
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.arthenica.ffmpegkit.FFmpegKit
 import com.arthenica.ffmpegkit.FFmpegSession
 import com.arthenica.ffmpegkit.FFprobeKit
 import com.arthenica.ffmpegkit.ReturnCode
-import kotlinx.coroutines.*
 import java.io.File
+import java.util.Locale
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Remove temp files orphaned by a process death mid-conversion.
+        Thread { cleanupStaleTemps() }.start()
         setContent {
-            val dark = isSystemInDarkTheme()
-            val scheme = if (dark) darkColorScheme(
-                primary = Color(0xFFB7A6FF), onPrimary = Color(0xFF1D1440),
-                background = Color(0xFF101018), onBackground = Color(0xFFF2F0FA),
-                surface = Color(0xFF1A1A26), onSurface = Color(0xFFF2F0FA),
-                surfaceVariant = Color(0xFF262638), onSurfaceVariant = Color(0xFFD8D4EC),
-                secondaryContainer = Color(0xFF4A3FA3), onSecondaryContainer = Color(0xFFFFFFFF),
-                outline = Color(0xFF8A86A8),
-            ) else lightColorScheme(
-                primary = Color(0xFF5B4BC4), onPrimary = Color(0xFFFFFFFF),
-                background = Color(0xFFF6F5FB), onBackground = Color(0xFF17142A),
-                surface = Color(0xFFFFFFFF), onSurface = Color(0xFF17142A),
-                surfaceVariant = Color(0xFFE7E4F5), onSurfaceVariant = Color(0xFF37324F),
-                secondaryContainer = Color(0xFFDCD4FF), onSecondaryContainer = Color(0xFF241A5E),
-                outline = Color(0xFF6E6890),
-            )
-            MaterialTheme(colorScheme = scheme) {
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            FormatForgeTheme {
+                Surface(
+                    Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background,
+                ) {
                     ConverterScreen()
                 }
             }
         }
     }
 
-    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+    @OptIn(ExperimentalLayoutApi::class)
     @Composable
     private fun ConverterScreen() {
-        var picked by remember { mutableStateOf<Uri?>(null) }
-        var fileName by remember { mutableStateOf("") }
-        var kind by remember { mutableStateOf<MediaKind?>(null) }
-        var sniffed by remember { mutableStateOf<String?>(null) }
-        var inputSize by remember { mutableLongStateOf(0L) }
-        var target by remember { mutableStateOf<OutputFormat?>(null) }
-        var quality by remember { mutableStateOf(Quality.BALANCED) }
+        // Saveable state: rotation / process recreation must not lose the
+        // picked file or the chosen options. Enums are stored by name.
+        var picked by rememberSaveable { mutableStateOf<Uri?>(null) }
+        var fileName by rememberSaveable { mutableStateOf("") }
+        var kindName by rememberSaveable { mutableStateOf<String?>(null) }
+        var sniffed by rememberSaveable { mutableStateOf<String?>(null) }
+        var inputSize by rememberSaveable { mutableLongStateOf(0L) }
+        var targetExt by rememberSaveable { mutableStateOf<String?>(null) }
+        var qualityName by rememberSaveable { mutableStateOf(Quality.BALANCED.name) }
+        var fast by rememberSaveable { mutableStateOf(true) }
+        var status by rememberSaveable { mutableStateOf("") }
+        var statusIsError by rememberSaveable { mutableStateOf(false) }
+
         var progress by remember { mutableFloatStateOf(-1f) }
-        var status by remember { mutableStateOf("") }
+        var converting by remember { mutableStateOf(false) }
         var session by remember { mutableStateOf<FFmpegSession?>(null) }
-        val scope = rememberCoroutineScope()
-        var fast by remember { mutableStateOf(true) }
-        var pendingPick by remember { mutableStateOf(false) }
         var fullAccess by remember { mutableStateOf(hasFullAccess()) }
+        var pickGeneration by remember { mutableIntStateOf(0) }
+        val scope = rememberCoroutineScope()
+
+        val kind = kindName?.let { runCatching { MediaKind.valueOf(it) }.getOrNull() }
+        val quality = runCatching { Quality.valueOf(qualityName) }
+            .getOrDefault(Quality.BALANCED)
+        val target = kind?.let { k ->
+            FormatCatalog.forKind(k).firstOrNull { it.ext == targetExt }
+        }
+
         val lifecycleOwner = LocalLifecycleOwner.current
         DisposableEffect(lifecycleOwner) {
             val obs = LifecycleEventObserver { _, e ->
@@ -91,284 +130,627 @@ class MainActivity : ComponentActivity() {
             lifecycleOwner.lifecycle.addObserver(obs)
             onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
         }
-        var launchPicker: () -> Unit = {}
-        val permLauncher = rememberLauncherForActivityResult(
+
+        val legacyPermLauncher = rememberLauncherForActivityResult(
             ActivityResultContracts.RequestMultiplePermissions()
-        ) { grants ->
-            if (grants.values.all { it }) {
-                if (pendingPick) launchPicker()
-            } else {
-                status = "مجوز فایل‌ها داده نشد؛ برای خواندن و ذخیره‌ی فایل تبدیل‌شده لازم است. " +
-                    "از تنظیمات گوشی به FormatForge مجوز فایل/رسانه بده. / " +
-                    "File permission denied; grant FormatForge file/media access in Settings."
-            }
-            pendingPick = false
-        }
-        fun neededPermissions(): Array<String> = when {
-            Build.VERSION.SDK_INT >= 33 -> arrayOf(
-                Manifest.permission.READ_MEDIA_IMAGES,
-                Manifest.permission.READ_MEDIA_VIDEO,
-                Manifest.permission.READ_MEDIA_AUDIO)
-            Build.VERSION.SDK_INT >= 29 -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
-            else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE,
-                Manifest.permission.WRITE_EXTERNAL_STORAGE)
-        }
-        fun hasPermissions(): Boolean = neededPermissions().all {
-            checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
-        }
+        ) { fullAccess = hasFullAccess() }
 
         val picker = rememberLauncherForActivityResult(
             ActivityResultContracts.OpenDocument()
         ) { uri ->
             if (uri == null) return@rememberLauncherForActivityResult
-            picked = uri; status = ""; progress = -1f; target = null
+            // Keep read access across recreation; SAF grants are otherwise
+            // tied to this activity instance.
+            runCatching {
+                contentResolver.takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+            val generation = ++pickGeneration
+            picked = uri; status = ""; statusIsError = false
+            progress = -1f; targetExt = null
             scope.launch(Dispatchers.IO) {
                 val name = queryName(uri)
-                val head = contentResolver.openInputStream(uri)?.use { readHead(it) }
-                    ?: ByteArray(0)
+                val head = runCatching {
+                    contentResolver.openInputStream(uri)?.use { readHead(it) }
+                }.getOrNull() ?: ByteArray(0)
                 val sn = Sniffer.sniff(head)
                 val k = Sniffer.kindOf(sn, contentResolver.getType(uri))
                 val size = querySize(uri)
                 withContext(Dispatchers.Main) {
-                    fileName = name; sniffed = sn; kind = k; inputSize = size
-                    if (k == null) status = "نوع فایل شناخته نشد / Unsupported file"
+                    // A newer pick supersedes this one's metadata.
+                    if (generation != pickGeneration) return@withContext
+                    fileName = name; sniffed = sn; kindName = k?.name
+                    inputSize = size
+                    if (k == null) {
+                        status = getString(R.string.unsupported)
+                        statusIsError = true
+                    } else {
+                        // Sensible default target: the common format for
+                        // this kind, unless the file already is that.
+                        val formats = FormatCatalog.forKind(k)
+                        targetExt = formats.firstOrNull { it.ext != sn }?.ext
+                            ?: formats.firstOrNull()?.ext
+                    }
                 }
             }
         }
 
-        launchPicker = { picker.launch(arrayOf("video/*", "image/*", "audio/*")) }
-
         Column(
-            Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            Modifier.fillMaxSize().padding(20.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text("FormatForge", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
-            Text("تبدیل واقعی فرمت روی گوشی، بدون آپلود / Real on-device conversion, no upload")
-            Text(stringResource(R.string.formats_note), style = MaterialTheme.typography.bodySmall)
+            // Header: forge mark + name + one-line promise.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    Modifier.size(48.dp)
+                        .background(
+                            MaterialTheme.colorScheme.primaryContainer,
+                            MaterialTheme.shapes.medium,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "FF",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
+                Column {
+                    Text(
+                        stringResource(R.string.app_name),
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    Text(
+                        stringResource(R.string.tagline),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Text(
+                stringResource(R.string.formats_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            // Simple file-access row, like other apps (per user request).
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (fullAccess) "دسترسی به فایل‌ها فعال است ✅ / File access is on"
-                    else "دسترسی به فایل‌ها / File access",
-                    modifier = Modifier.weight(1f))
-                if (!fullAccess && Build.VERSION.SDK_INT >= 30) {
-                    OutlinedButton(onClick = { requestFullAccess() }) {
-                        Text("دادن دسترسی / Grant")
-                    }
+                    stringResource(
+                        if (fullAccess) R.string.file_access_on
+                        else R.string.file_access,
+                    ),
+                    modifier = Modifier.weight(1f),
+                )
+                if (!fullAccess) {
+                    OutlinedButton(
+                        onClick = {
+                            if (Build.VERSION.SDK_INT >= 30) {
+                                requestFullAccess()
+                            } else {
+                                legacyPermLauncher.launch(
+                                    arrayOf(
+                                        Manifest.permission.READ_EXTERNAL_STORAGE,
+                                        Manifest.permission.WRITE_EXTERNAL_STORAGE,
+                                    ),
+                                )
+                            }
+                        },
+                        enabled = !converting,
+                    ) { Text(stringResource(R.string.grant)) }
                 }
             }
             if (!fullAccess) {
-                Text("برای خواندن فایل از هر پوشه‌ای / To read files from any folder",
+                Text(
+                    stringResource(R.string.file_access_note),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-            Button(onClick = { launchPicker() }) { Text("انتخاب فایل / Pick file") }
 
-            if (picked != null) {
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            SectionTitle(stringResource(R.string.step_pick))
+            Button(
+                onClick = {
+                    picker.launch(
+                        arrayOf(
+                            "video/*", "image/*", "audio/*",
+                            "application/octet-stream",
+                        ),
+                    )
+                },
+                enabled = !converting,
+            ) { Text(stringResource(R.string.pick_file)) }
+
+            if (picked != null && fileName.isNotEmpty()) {
+                Card(
+                    Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    ),
+                ) {
+                    Column(
+                        Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         Text(fileName, fontWeight = FontWeight.SemiBold)
-                        Text("فرمت واقعی (از روی محتوا): ${sniffed ?: "?"}  •  حجم: ${humanSize(inputSize)}",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            stringResource(
+                                R.string.real_format_size,
+                                sniffed ?: "?", humanSize(inputSize),
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }
 
             kind?.let { k ->
-                Text("فرمت خروجی / Output format", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                SectionTitle(stringResource(R.string.step_format))
+                Text(
+                    stringResource(R.string.output_format),
+                    style = MaterialTheme.typography.titleMedium,
+                )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FormatCatalog.forKind(k).forEach { fmt ->
                         FilterChip(
                             selected = target == fmt,
-                            onClick = { target = fmt },
-                            label = { Text(fmt.ext.uppercase()) }
+                            onClick = { targetExt = fmt.ext },
+                            enabled = !converting,
+                            label = { Text(fmt.ext.uppercase()) },
                         )
                     }
                 }
-                Text("کیفیت / Quality", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(
+                    stringResource(R.string.quality),
+                    style = MaterialTheme.typography.titleMedium,
+                )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(
-                        Quality.LOSSLESS_OR_NEAR to "بدون افت محسوس",
-                        Quality.BALANCED to "متعادل",
-                        Quality.MAX_COMPRESS to "حداکثر فشرده‌سازی",
-                    ).forEach { (q, label) ->
-                        FilterChip(selected = quality == q, onClick = { quality = q },
-                            label = { Text(label) })
+                        Quality.LOSSLESS_OR_NEAR to R.string.quality_near,
+                        Quality.BALANCED to R.string.quality_balanced,
+                        Quality.MAX_COMPRESS to R.string.quality_max,
+                    ).forEach { (q, labelRes) ->
+                        FilterChip(
+                            selected = quality == q,
+                            onClick = { qualityName = q.name },
+                            enabled = !converting,
+                            label = { Text(stringResource(labelRes)) },
+                        )
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("⚡ حالت سریع / Fast mode", Modifier.weight(1f))
-                    Switch(checked = fast, onCheckedChange = { fast = it })
+                    Text(
+                        stringResource(R.string.fast_mode),
+                        Modifier.weight(1f),
+                    )
+                    Switch(
+                        checked = fast,
+                        onCheckedChange = { fast = it },
+                        enabled = !converting,
+                    )
                 }
-                Text(if (fast && quality != Quality.MAX_COMPRESS)
-                    "اگر فرمت سازگار باشد فقط کانتینر عوض می‌شود. برای تغییر کدک، حالت سریع را خاموش کن."
-                    else "کدک‌ها دوباره انکد می‌شوند (کندتر).",
-                    style = MaterialTheme.typography.bodySmall)
+                Text(
+                    stringResource(
+                        if (fast && quality != Quality.MAX_COMPRESS) {
+                            R.string.fast_on_note
+                        } else {
+                            R.string.fast_off_note
+                        },
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 target?.let { t ->
-                    Text(when (CommandBuilder.qualityNote(t, quality)) {
-                        "lossless" -> "خروجی بدون اتلاف واقعی است (lossless)."
-                        "near-lossless" -> "بدون افت محسوس؛ «بدون کاهش کیفیت» مطلق فقط برای فرمت‌های lossless ممکن است."
-                        else -> "فشرده‌سازی با افت کیفیت کنترل‌شده."
-                    })
+                    Text(
+                        stringResource(
+                            when (CommandBuilder.qualityNote(t, quality)) {
+                                "lossless" -> R.string.note_lossless
+                                "near-lossless" -> R.string.note_near
+                                else -> R.string.note_lossy
+                            },
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                 }
             }
 
-            if (progress >= 0f) {
-                LinearProgressIndicator(progress = { progress }, Modifier.fillMaxWidth())
-                OutlinedButton(onClick = { session?.cancel() }) { Text("لغو / Cancel") }
+            SectionTitle(stringResource(R.string.step_convert))
+            if (converting) {
+                if (progress > 0f) {
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        stringResource(
+                            R.string.progress_percent,
+                            (progress * 100).toInt(),
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                } else {
+                    // Duration unknown (image / some audio): honest
+                    // indeterminate progress instead of a stuck 0%.
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
+                OutlinedButton(onClick = { session?.cancel() }) {
+                    Text(stringResource(R.string.cancel))
+                }
             } else {
                 Button(
                     enabled = picked != null && target != null,
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
                     onClick = {
-                        val uri = picked!!; val fmt = target!!
-                        if (inputSize > 1_000_000_000L) {
-                            status = "⚠️ فایل بزرگه (${humanSize(inputSize)})؛ تبدیل روی گوشی طول می‌کشه و فضای خالی کافی لازم داره. / Large file: conversion may take a while and needs free space."
+                        val uri = picked ?: return@Button
+                        val fmt = target ?: return@Button
+                        converting = true
+                        progress = 0f
+                        statusIsError = false
+                        status = if (inputSize > 1_000_000_000L) {
+                            getString(
+                                R.string.large_file, humanSize(inputSize),
+                            ) + "\n" + getString(R.string.converting)
+                        } else {
+                            getString(R.string.converting)
                         }
-                        progress = 0f; status = "در حال تبدیل… / Converting…"
                         scope.launch(Dispatchers.IO) {
-                            runCatching { convert(uri, fmt, quality, kind, fast) { p, s ->
-                                scope.launch(Dispatchers.Main) {
-                                    if (p >= 0f) progress = p
-                                    if (s != null) session = s
+                            runCatching {
+                                convert(uri, fmt, quality, kind, fast, inputSize) { p, s ->
+                                    scope.launch(Dispatchers.Main) {
+                                        if (p >= 0f) progress = p
+                                        if (s != null) session = s
+                                    }
                                 }
-                            } }.onSuccess { (outSize, method) ->
+                            }.onSuccess { (outSize, method) ->
                                 withContext(Dispatchers.Main) {
-                                    progress = -1f
-                                    status = "تمام شد ✅ حجم: ${humanSize(inputSize)} ← ${humanSize(outSize)}" +
-                                        " (در گالری/پوشه‌ی FormatForge ذخیره شد)\nروش: $method"
+                                    converting = false; progress = -1f
+                                    session = null; statusIsError = false
+                                    status = getString(
+                                        R.string.done,
+                                        humanSize(inputSize),
+                                        humanSize(outSize),
+                                        getString(methodLabelRes(method)),
+                                    )
                                 }
                             }.onFailure { e ->
                                 withContext(Dispatchers.Main) {
-                                    progress = -1f
-                                    status = "خطا: ${e.javaClass.simpleName}: ${e.message ?: "تبدیل ناموفق بود"}" +
-                                        (e.cause?.let { "\nعلت: ${it.javaClass.simpleName}: ${it.message}" } ?: "")
+                                    converting = false; progress = -1f
+                                    session = null; statusIsError = true
+                                    status = getString(
+                                        R.string.error_line,
+                                        "${e.javaClass.simpleName}: " +
+                                            (e.message
+                                                ?: getString(R.string.err_unknown)),
+                                    ) + (e.cause?.let {
+                                        "\n" + getString(
+                                            R.string.cause_line,
+                                            "${it.javaClass.simpleName}: ${it.message}",
+                                        )
+                                    } ?: "")
                                 }
                             }
                         }
-                    }
-                ) { Text("تبدیل کن / Convert") }
+                    },
+                ) { Text(stringResource(R.string.convert)) }
             }
-            if (status.isNotEmpty()) Card(Modifier.fillMaxWidth()) {
-                Text(status, Modifier.padding(14.dp))
+            if (status.isNotEmpty()) {
+                Card(
+                    Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (statusIsError) {
+                            MaterialTheme.colorScheme.errorContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant
+                        },
+                    ),
+                ) {
+                    Text(status, Modifier.padding(14.dp))
+                }
             }
+            Spacer(Modifier.height(8.dp))
         }
     }
 
-    /** Copy in, really decode+re-encode with FFmpeg, save via MediaStore. */
+    @Composable
+    private fun SectionTitle(text: String) {
+        Text(
+            text,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.semantics { heading() },
+        )
+    }
+
+    private fun methodLabelRes(kind: AttemptKind): Int = when (kind) {
+        AttemptKind.REMUX -> R.string.method_remux
+        AttemptKind.HARDWARE -> R.string.method_hardware
+        AttemptKind.FAST_SOFTWARE -> R.string.method_fast_software
+        AttemptKind.FULL -> R.string.method_full
+    }
+
+    /**
+     * Convert with FFmpeg and save the verified output. Fast mode may
+     * remux when the codecs already fit the target container; otherwise
+     * (and always for maximum compression) it really re-encodes. The
+     * output format is proven from its content before saving.
+     */
     private suspend fun convert(
-        uri: Uri, fmt: OutputFormat, quality: Quality, kind: MediaKind?, fast: Boolean,
+        uri: Uri, fmt: OutputFormat, quality: Quality, kind: MediaKind?,
+        fast: Boolean, inputSize: Long,
         onProgress: (Float, FFmpegSession?) -> Unit,
-    ): Pair<Long, String> = withContext(Dispatchers.IO) {
-        val base = queryName(uri).substringBeforeLast('.').ifBlank { "converted" }
+    ): Pair<Long, AttemptKind> = withContext(Dispatchers.IO) {
+        val base = OutputNaming.sanitizeBase(
+            queryName(uri).substringBeforeLast('.'),
+        )
         // No extra copy when the real path is resolvable (all-files access,
         // external-storage documents, media store rows). Otherwise stream
         // the SAF copy with a large buffer; never load the file into memory.
         val directIn = resolveRealPath(uri)?.takeIf { it.isFile && it.canRead() }
-        val inFile = directIn ?: File(cacheDir, "input.bin").also { tmp ->
-            contentResolver.openInputStream(uri)?.use { input ->
-                tmp.outputStream().buffered(1 shl 20).use { input.copyTo(it, 1 shl 20) }
-            } ?: error("فایل خوانده نشد")
-        }
         // With all-files access FFmpeg writes straight to the final folder
         // (temp name, renamed after verification); otherwise cache + MediaStore.
-        val directDir = if (hasFullAccess()) publicDirFor(fmt.kind) else null
+        val directDir = if (hasFullAccess()) publicDirFor(saveKind(fmt)) else null
+        val outDir = directDir ?: cacheDir
+        // Preflight BEFORE copying anything in: peak usage is the input
+        // copy (when needed) plus the output, and on the MediaStore path
+        // the cache output and its MediaStore copy coexist briefly.
+        fun preflight(knownInputSize: Long, includeCopy: Boolean) {
+            if (knownInputSize <= 0) return
+            val outputEstimate = when {
+                fmt.kind == MediaKind.AUDIO && kind == MediaKind.VIDEO ->
+                    if (fmt.lossless) knownInputSize / 2 else knownInputSize / 10
+                fmt.kind == MediaKind.IMAGE ->
+                    if (fmt.lossless) minOf(knownInputSize * 4, 128_000_000L)
+                    else minOf(knownInputSize, 64_000_000L)
+                fmt.lossless -> knownInputSize * 3
+                quality == Quality.MAX_COMPRESS -> knownInputSize * 3 / 5
+                quality == Quality.BALANCED -> knownInputSize * 6 / 5
+                else -> knownInputSize * 9 / 5
+            }
+            val needed = (if (includeCopy && directIn == null) knownInputSize else 0L) +
+                outputEstimate * (if (directDir == null) 2 else 1)
+            val free = runCatching {
+                StatFs(outDir.absolutePath).availableBytes
+            }.getOrDefault(Long.MAX_VALUE)
+            check(free >= needed) {
+                getString(
+                    R.string.err_free_space,
+                    humanSize(free), humanSize(needed),
+                )
+            }
+        }
+        preflight(
+            if (inputSize > 0) inputSize else directIn?.length() ?: 0L,
+            includeCopy = true,
+        )
+        val copiedIn = if (directIn == null) {
+            File.createTempFile("input-", ".bin", cacheDir).also { tmp ->
+                try {
+                    contentResolver.openInputStream(uri)?.use { input ->
+                        tmp.outputStream().buffered(1 shl 20).use {
+                            input.copyTo(it, 1 shl 20)
+                        }
+                    } ?: error(getString(R.string.err_read))
+                } catch (e: Exception) {
+                    tmp.delete()
+                    throw e
+                }
+            }
+        } else {
+            null
+        }
+        val inFile = directIn ?: copiedIn!!
+        try {
+            // The picker size can be missing/wrong; re-check with the
+            // real input length before encoding.
+            preflight(inFile.length(), includeCopy = false)
+        } catch (e: Exception) {
+            copiedIn?.delete()
+            throw e
+        }
         // Temp name keeps the real extension last (.tmp.avi, not .avi.tmp)
         // on BOTH save paths; CommandBuilder also passes explicit -f.
-        val outFile = File(directDir ?: cacheDir, OutputNaming.tempName(base, fmt))
-        val info = FFprobeKit.getMediaInformation(inFile.absolutePath).mediaInformation
-        val durationMs = info?.duration?.toDoubleOrNull()?.times(1000) ?: 0.0
-        fun codec(type: String) = info?.streams?.firstOrNull { it.type == type }?.codec
-        val source = SourceInfo(codec("video"), codec("audio"), info?.bitrate?.toLongOrNull())
-        val attempts = Engine.plan(inFile.absolutePath, outFile.absolutePath, fmt, quality, kind, source, fast)
-        var method: String? = null
-        var lastError = ""
+        // A unique suffix avoids colliding with a leftover temp file.
+        val outFile = File(
+            outDir,
+            OutputNaming.tempName(
+                base, fmt, System.nanoTime().toString(36),
+            ),
+        )
+        var method: AttemptKind? = null
         try {
+            val info = FFprobeKit.getMediaInformation(inFile.absolutePath)
+                .mediaInformation
+            val durationMs = info?.duration?.toDoubleOrNull()?.times(1000) ?: 0.0
+            fun codec(type: String) =
+                info?.streams?.firstOrNull { it.type == type }?.codec
+            val source = SourceInfo(
+                codec("video"), codec("audio"),
+                info?.bitrate?.toLongOrNull(),
+            )
+            val attempts = Engine.plan(
+                inFile.absolutePath, outFile.absolutePath,
+                fmt, quality, kind, source, fast,
+            )
+            var lastError = getString(R.string.err_unknown)
             for (attempt in attempts) {
                 outFile.delete()
                 onProgress(0f, null)
                 val done = CompletableDeferred<FFmpegSession>()
-                val sess = FFmpegKit.executeAsync(attempt.command, { done.complete(it) }, null) { stats ->
-                    if (durationMs > 0) onProgress(
-                        (stats.time / durationMs).toFloat().coerceIn(0f, 1f), null)
+                val sess = FFmpegKit.executeAsync(
+                    attempt.command,
+                    { done.complete(it) },
+                    null,
+                ) { stats ->
+                    if (durationMs > 0) {
+                        onProgress(
+                            (stats.time / durationMs).toFloat()
+                                .coerceIn(0f, 1f),
+                            null,
+                        )
+                    }
                 }
                 onProgress(-1f, sess)
                 val result = done.await()
-                // Cancel stops everything: never fall through to the next attempt.
-                check(!ReturnCode.isCancel(result.returnCode)) { "لغو شد" }
+                // Cancel stops everything: never fall through to the
+                // next attempt.
+                check(!ReturnCode.isCancel(result.returnCode)) {
+                    getString(R.string.err_cancelled)
+                }
                 if (!ReturnCode.isSuccess(result.returnCode)) {
-                    lastError = "FFmpeg خطا داد: " + (result.allLogsAsString?.takeLast(300) ?: "")
+                    lastError = getString(
+                        R.string.err_ffmpeg,
+                        sanitizeLog(
+                            result.allLogsAsString?.takeLast(300) ?: "",
+                            inFile, outFile,
+                        ),
+                    )
                     continue
                 }
                 if (!outFile.exists() || outFile.length() == 0L) {
-                    lastError = "خروجی ساخته نشد"
+                    lastError = getString(R.string.err_no_output)
                     continue
                 }
-                // Prove the output really is the target format, from its content.
-                val actual = Sniffer.sniff(outFile.inputStream().use { readHead(it) })
+                // Prove the output really is the target format, from
+                // its content.
+                val actual = Sniffer.sniff(
+                    outFile.inputStream().use { readHead(it) },
+                )
                 if (!Sniffer.matches(actual, fmt)) {
-                    lastError = "فرمت خروجی تأیید نشد ($actual)"
+                    lastError = getString(R.string.err_verify, actual ?: "?")
                     continue
                 }
-                method = attempt.label
+                method = attempt.kind
                 break
             }
             check(method != null) { lastError }
-        } finally {
-            if (method == null) {
-                outFile.delete()
-                if (directIn == null) inFile.delete()
+            val outLen = outFile.length()
+            if (directDir != null) {
+                val dest = uniqueFile(directDir, base, fmt.ext)
+                check(outFile.renameTo(dest)) { getString(R.string.err_save) }
+                // Make it visible to gallery apps.
+                runCatching {
+                    MediaScannerConnection.scanFile(
+                        this@MainActivity, arrayOf(dest.absolutePath),
+                        arrayOf(fmt.mime), null,
+                    )
+                }
+            } else {
+                saveToMediaStore(outFile, OutputNaming.finalName(base, fmt), fmt)
             }
+            outLen to method!!
+        } finally {
+            // Never leave temp copies behind, on success or failure.
+            // After a direct rename outFile no longer exists, so this
+            // delete is a no-op for the saved file itself.
+            outFile.delete()
+            copiedIn?.delete()
         }
-        val outLen = outFile.length()
-        if (directDir != null) {
-            val dest = uniqueFile(directDir, base, fmt.ext)
-            check(outFile.renameTo(dest)) { "ذخیره‌سازی ممکن نشد" }
-            // Make it visible to gallery apps.
-            sendBroadcast(Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE, Uri.fromFile(dest)))
-        } else {
-            saveToMediaStore(outFile, OutputNaming.finalName(base, fmt), fmt)
-        }
-        if (directIn == null) inFile.delete()
-        outLen to method!!
     }
 
-    private fun hasFullAccess(): Boolean =
-        Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()
+    /** FFmpeg logs can contain full file paths; keep them out of the UI. */
+    private fun sanitizeLog(log: String, vararg files: File): String {
+        var out = log
+        for (f in files) {
+            out = out.replace(f.absolutePath, f.name)
+            f.parent?.let { out = out.replace(it, "…") }
+        }
+        return out
+    }
+
+    private fun cleanupStaleTemps() {
+        val cutoff = System.currentTimeMillis() - 60 * 60 * 1000L
+        val dirs = mutableListOf(cacheDir)
+        for (kind in MediaKind.values()) {
+            runCatching { publicDirFor(kind) }.getOrNull()?.let { dirs += it }
+        }
+        for (dir in dirs) {
+            runCatching {
+                dir.listFiles()?.forEach { f ->
+                    val isTemp = f.name.startsWith(".") &&
+                        f.name.contains(".tmp.") ||
+                        f.name.startsWith("input-") && f.name.endsWith(".bin")
+                    if (isTemp && f.lastModified() < cutoff) f.delete()
+                }
+            }
+        }
+    }
+
+    private fun hasFullAccess(): Boolean = when {
+        Build.VERSION.SDK_INT >= 30 -> Environment.isExternalStorageManager()
+        // Android 9/10: direct public-folder writes need the legacy
+        // storage permission (with requestLegacyExternalStorage on 10).
+        else -> checkSelfPermission(
+            Manifest.permission.WRITE_EXTERNAL_STORAGE,
+        ) == PackageManager.PERMISSION_GRANTED
+    }
 
     private fun requestFullAccess() {
         if (Build.VERSION.SDK_INT < 30) return
         runCatching {
-            startActivity(Intent(
-                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                Uri.parse("package:$packageName")))
+            startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    Uri.parse("package:$packageName"),
+                ),
+            )
         }.onFailure {
             runCatching {
-                startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                startActivity(
+                    Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
+                )
             }
         }
     }
 
-    /** Real file behind a picker Uri, when storage access allows it. */
+    /**
+     * Real file behind a picker Uri, when storage access allows it.
+     * The resolved path is canonicalized and must stay under a storage
+     * root, so a crafted document id cannot point elsewhere.
+     */
     private fun resolveRealPath(uri: Uri): File? {
-        // SAF external-storage document: primary:Download/x.mkv, SD cards too.
+        fun underStorage(file: File): File? {
+            val canonical = runCatching { file.canonicalFile }.getOrNull()
+                ?: return null
+            val path = canonical.absolutePath
+            return if (path == "/storage" || path.startsWith("/storage/")) {
+                canonical
+            } else {
+                null
+            }
+        }
+        // SAF external-storage document: primary:Download/x.mkv, SD too.
         if (DocumentsContract.isDocumentUri(this, uri) &&
-            uri.authority == "com.android.externalstorage.documents") {
+            uri.authority == "com.android.externalstorage.documents"
+        ) {
             val docId = DocumentsContract.getDocumentId(uri)
             val split = docId.split(":", limit = 2)
             if (split.size == 2) {
-                val root = if (split[0] == "primary")
+                val root = if (split[0] == "primary") {
                     Environment.getExternalStorageDirectory()
-                else File("/storage/${split[0]}")
-                return File(root, split[1])
+                } else {
+                    File("/storage/${split[0]}")
+                }
+                return underStorage(File(root, split[1]))
             }
         }
         // MediaStore row: DATA column (readable with all-files access).
         runCatching {
-            contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DATA),
-                null, null, null)?.use { c ->
-                if (c.moveToFirst()) c.getString(0)?.let { return File(it) }
+            contentResolver.query(
+                uri, arrayOf(MediaStore.MediaColumns.DATA), null, null, null,
+            )?.use { c ->
+                if (c.moveToFirst()) {
+                    c.getString(0)?.let { return underStorage(File(it)) }
+                }
             }
         }
-        if (uri.scheme == "file") uri.path?.let { return File(it) }
+        if (uri.scheme == "file") uri.path?.let { return underStorage(File(it)) }
         return null
     }
 
@@ -378,18 +760,30 @@ class MainActivity : ComponentActivity() {
             MediaKind.VIDEO -> Environment.DIRECTORY_MOVIES
             MediaKind.AUDIO -> Environment.DIRECTORY_MUSIC
         }
-        val dir = File(Environment.getExternalStoragePublicDirectory(type), "FormatForge")
-        return if (dir.exists() || dir.mkdirs()) dir else null
+        val dir = File(
+            Environment.getExternalStoragePublicDirectory(type), "FormatForge",
+        )
+        // Only use the direct path when it is really writable;
+        // otherwise fall back to MediaStore instead of failing.
+        return if ((dir.exists() || dir.mkdirs()) && dir.canWrite()) dir else null
     }
 
     private fun uniqueFile(dir: File, base: String, ext: String): File {
-        var f = File(dir, "$base.$ext"); var i = 1
-        while (f.exists()) { f = File(dir, "$base ($i).$ext"); i++ }
+        var f = File(dir, "$base.$ext")
+        var i = 1
+        while (f.exists()) {
+            f = File(dir, "$base ($i).$ext")
+            i++
+        }
         return f
     }
 
+    /** GIF from video is still an image file for storage purposes. */
+    private fun saveKind(fmt: OutputFormat): MediaKind =
+        if (fmt.mime.startsWith("image/")) MediaKind.IMAGE else fmt.kind
+
     private fun saveToMediaStore(file: File, name: String, fmt: OutputFormat) {
-        val collection = when (fmt.kind) {
+        val collection = when (saveKind(fmt)) {
             MediaKind.VIDEO -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
             MediaKind.IMAGE -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
             MediaKind.AUDIO -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
@@ -401,39 +795,61 @@ class MainActivity : ComponentActivity() {
                 // Each collection only allows its own primary directories:
                 // Images -> Pictures, Video -> Movies, Audio -> Music.
                 // (Download under Images threw IllegalArgumentException.)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, when (fmt.kind) {
-                    MediaKind.IMAGE -> Environment.DIRECTORY_PICTURES + "/FormatForge"
-                    MediaKind.VIDEO -> Environment.DIRECTORY_MOVIES + "/FormatForge"
-                    MediaKind.AUDIO -> Environment.DIRECTORY_MUSIC + "/FormatForge"
-                })
+                put(
+                    MediaStore.MediaColumns.RELATIVE_PATH,
+                    when (saveKind(fmt)) {
+                        MediaKind.IMAGE ->
+                            Environment.DIRECTORY_PICTURES + "/FormatForge"
+                        MediaKind.VIDEO ->
+                            Environment.DIRECTORY_MOVIES + "/FormatForge"
+                        MediaKind.AUDIO ->
+                            Environment.DIRECTORY_MUSIC + "/FormatForge"
+                    },
+                )
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
         }
         val uri = contentResolver.insert(collection, values)
-            ?: error("ذخیره‌سازی ممکن نشد")
-        contentResolver.openOutputStream(uri)?.use { out ->
-            file.inputStream().use { it.copyTo(out) }
-        } ?: error("ذخیره‌سازی ممکن نشد")
-        if (Build.VERSION.SDK_INT >= 29) {
-            values.clear(); values.put(MediaStore.MediaColumns.IS_PENDING, 0)
-            contentResolver.update(uri, values, null, null)
+            ?: error(getString(R.string.err_save))
+        try {
+            contentResolver.openOutputStream(uri)?.use { out ->
+                file.inputStream().buffered(1 shl 20).use {
+                    it.copyTo(out, 1 shl 20)
+                }
+            } ?: error(getString(R.string.err_save))
+            if (Build.VERSION.SDK_INT >= 29) {
+                values.clear()
+                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                check(contentResolver.update(uri, values, null, null) > 0) {
+                    getString(R.string.err_save)
+                }
+            }
+        } catch (e: Exception) {
+            // Do not leave a pending/partial row behind on failure.
+            runCatching { contentResolver.delete(uri, null, null) }
+            throw e
         }
     }
 
     private fun queryName(uri: Uri): String =
-        contentResolver.query(uri, null, null, null, null)?.use { c ->
-            if (c.moveToFirst()) c.getString(
-                c.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME)) else null
-        } ?: "file"
+        runCatching {
+            contentResolver.query(uri, null, null, null, null)?.use { c ->
+                val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0 && c.moveToFirst()) c.getString(idx) else null
+            }
+        }.getOrNull() ?: "file"
 
     private fun querySize(uri: Uri): Long =
-        contentResolver.query(uri, null, null, null, null)?.use { c ->
-            if (c.moveToFirst()) c.getLong(
-                c.getColumnIndexOrThrow(OpenableColumns.SIZE)) else 0L
-        } ?: 0L
+        runCatching {
+            contentResolver.query(uri, null, null, null, null)?.use { c ->
+                val idx = c.getColumnIndex(OpenableColumns.SIZE)
+                if (idx >= 0 && c.moveToFirst()) c.getLong(idx) else 0L
+            }
+        }.getOrNull() ?: 0L
 
     private fun readHead(input: java.io.InputStream): ByteArray {
-        val buf = ByteArray(512); var read = 0
+        val buf = ByteArray(512)
+        var read = 0
         while (read < 512) {
             val n = input.read(buf, read, 512 - read)
             if (n < 0) break
@@ -443,8 +859,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun humanSize(bytes: Long): String = when {
-        bytes >= 1_000_000 -> "%.1f MB".format(bytes / 1_000_000.0)
-        bytes >= 1_000 -> "%.1f KB".format(bytes / 1_000.0)
+        bytes >= 1_000_000_000 -> "%.2f GB".format(Locale.US, bytes / 1e9)
+        bytes >= 1_000_000 -> "%.1f MB".format(Locale.US, bytes / 1_000_000.0)
+        bytes >= 1_000 -> "%.1f KB".format(Locale.US, bytes / 1_000.0)
         else -> "$bytes B"
     }
 }

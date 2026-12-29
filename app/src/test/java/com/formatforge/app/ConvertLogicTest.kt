@@ -136,4 +136,56 @@ class ConvertLogicTest {
         assertTrue(Sniffer.matches("avi", avi))
         assertFalse(Sniffer.matches(null, avi))
     }
+
+    @Test fun sanitizeBaseBlocksPathTraversal() {
+        assertEquals("passwd", OutputNaming.sanitizeBase("../../etc/passwd"))
+        assertEquals("converted", OutputNaming.sanitizeBase("..."))
+        assertEquals("converted", OutputNaming.sanitizeBase(""))
+        assertEquals("c.mp4", OutputNaming.sanitizeBase("a/b\\c.mp4"))
+        assertTrue(OutputNaming.sanitizeBase("x".repeat(300)).length <= 120)
+        assertTrue(OutputNaming.sanitizeBase("😀".repeat(100))
+            .toByteArray(Charsets.UTF_8).size <= 120)
+        val tmp = OutputNaming.tempName("../../evil", FormatCatalog.video[0], "abc")
+        assertEquals(".evil-abc.tmp.mp4", tmp)
+        assertFalse(tmp.contains("/"))
+    }
+
+    @Test fun catalogIsConsistent() {
+        val all = FormatCatalog.video + FormatCatalog.image + FormatCatalog.audio
+        assertEquals(35, all.size)
+        for (f in all) {
+            assertTrue(f.ext, f.ext.matches(Regex("[a-z0-9]+")))
+            assertTrue(f.ext, f.mime.contains("/"))
+            assertTrue(f.ext, f.ffmpegFormat.isNotBlank())
+        }
+        // No duplicate extension inside one kind (gif exists as both
+        // video and image on purpose).
+        for (list in listOf(FormatCatalog.video, FormatCatalog.image,
+            FormatCatalog.audio)) {
+            assertEquals(list.size, list.map { it.ext }.distinct().size)
+        }
+    }
+
+    @Test fun kindOfCoversEveryCatalogExtension() {
+        for (f in FormatCatalog.video) {
+            if (f.ext in setOf("mkv", "webm", "wmv", "gif")) continue // sniff aliases; gif sniffs as image
+            assertEquals(f.ext, MediaKind.VIDEO, Sniffer.kindOf(f.ext, null))
+        }
+        for (f in FormatCatalog.image) {
+            assertEquals(f.ext, MediaKind.IMAGE, Sniffer.kindOf(f.ext, null))
+        }
+        for (f in FormatCatalog.audio) {
+            if (f.ext == "wma") continue // ASF alias
+            assertEquals(f.ext, MediaKind.AUDIO, Sniffer.kindOf(f.ext, null))
+        }
+    }
+
+    @Test fun commandQuotesPathsWithSpacesAndQuotes() {
+        val cmd = CommandBuilder.build(
+            "/in/my file's.mkv", "/out/my file.mp4",
+            FormatCatalog.video[0], Quality.BALANCED,
+        )
+        assertTrue(cmd.contains("'/in/my file'\\''s.mkv'"))
+        assertTrue(cmd.endsWith("'/out/my file.mp4'"))
+    }
 }

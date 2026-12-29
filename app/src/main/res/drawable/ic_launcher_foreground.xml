@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Forge mark: amber diamond (hot metal) over a dark anvil bar,
+     kept inside the adaptive-icon safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFB25E"
+        android:pathData="M54,26 L76,52 L54,72 L32,52 Z" />
+    <path android:fillColor="#FFDDB3"
+        android:pathData="M54,36 L66,52 L54,62 L42,52 Z" />
+    <path android:fillColor="#3A2E22"
+        android:pathData="M28,78 L80,78 L74,88 L34,88 Z" />
+</vector>

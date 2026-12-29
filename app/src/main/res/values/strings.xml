@@ -1,5 +1,47 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">FormatForge</string>
+    <string name="tagline">Real on-device conversion. Nothing is uploaded.</string>
     <string name="formats_note">Video: MP4 MKV WebM MOV AVI 3GP TS GIF WMV FLV MPG M4V OGV VOB · Image: JPG PNG WebP BMP TIFF GIF ICO TGA PPM JP2 · Audio: MP3 M4A AAC OGG Opus FLAC WAV AIFF WMA AMR SPX</string>
+    <string name="step_pick">1 · Pick a file</string>
+    <string name="step_format">2 · Output format and quality</string>
+    <string name="step_convert">3 · Convert</string>
+    <string name="file_access">File access</string>
+    <string name="file_access_on">File access is on ✅</string>
+    <string name="file_access_note">To read files from any folder</string>
+    <string name="grant">Grant</string>
+    <string name="pick_file">Pick file</string>
+    <string name="real_format_size">Real format (from content): %1$s · Size: %2$s</string>
+    <string name="unsupported">Unsupported file</string>
+    <string name="output_format">Output format</string>
+    <string name="quality">Quality</string>
+    <string name="quality_near">No visible loss</string>
+    <string name="quality_balanced">Balanced</string>
+    <string name="quality_max">Maximum compression</string>
+    <string name="fast_mode">⚡ Fast mode</string>
+    <string name="fast_on_note">If the codecs fit the new container, only the container changes and the original picture/sound is kept. Turn fast mode off to force a codec change.</string>
+    <string name="fast_off_note">Codecs are re-encoded (slower).</string>
+    <string name="note_lossless">The output is truly lossless.</string>
+    <string name="note_near">No visible loss; absolute “no quality loss” is only possible for lossless formats.</string>
+    <string name="note_lossy">Compression with controlled quality loss.</string>
+    <string name="cancel">Cancel</string>
+    <string name="convert">Convert</string>
+    <string name="converting">Converting…</string>
+    <string name="progress_percent">%1$d%%</string>
+    <string name="large_file">⚠️ Large file (%1$s): conversion on the phone may take a while and needs enough free space.</string>
+    <string name="done">Done ✅ Size: %1$s → %2$s (saved in the FormatForge folder)\nMethod: %3$s</string>
+    <string name="method_remux">Fast: container changed, original picture/sound kept as far as possible</string>
+    <string name="method_hardware">Phone hardware encoder</string>
+    <string name="method_fast_software">Fast software encode</string>
+    <string name="method_full">Full conversion (re-encode)</string>
+    <string name="error_line">Error: %1$s</string>
+    <string name="cause_line">Cause: %1$s</string>
+    <string name="err_read">The file could not be read</string>
+    <string name="err_cancelled">Cancelled</string>
+    <string name="err_ffmpeg">FFmpeg failed: %1$s</string>
+    <string name="err_no_output">No output was produced</string>
+    <string name="err_verify">Output format could not be verified (%1$s)</string>
+    <string name="err_save">Saving failed</string>
+    <string name="err_free_space">Not enough free space: %1$s free, about %2$s is needed. Free some space and try again.</string>
+    <string name="err_unknown">Conversion failed</string>
 </resources>

@@ -1,7 +1,9 @@
 package com.formatforge.app
 
 /** Ordered conversion attempts: the first one that succeeds wins. Pure logic. */
-data class Attempt(val label: String, val command: String)
+enum class AttemptKind { REMUX, HARDWARE, FAST_SOFTWARE, FULL }
+
+data class Attempt(val kind: AttemptKind, val command: String)
 
 data class SourceInfo(val video: String?, val audio: String?, val bitrate: Long?)
 
@@ -42,7 +44,7 @@ object Engine {
                 args += listOf("-map", "0:v:0", "-map", "0:a:0?", "-c:v", "copy")
                 if (s.audio != null) {
                     args += if (audioOk) listOf("-c:a", "copy")
-                    else listOf("-c:a", audioEncoder.getValue(t.ext), "-b:a", "192k")
+                    else listOf("-c:a", audioEncoder[t.ext] ?: "aac", "-b:a", "192k")
                 }
                 if (t.ext == "avi" && s.video == "h264") args += listOf("-bsf:v", "h264_mp4toannexb")
                 if (s.video == "hevc" && t.ext in setOf("mp4", "mov")) args += listOf("-tag:v", "hvc1")
@@ -63,24 +65,29 @@ object Engine {
         kind: MediaKind?, source: SourceInfo, fast: Boolean,
     ): List<Attempt> {
         val full = CommandBuilder.build(input, output, t, quality, kind)
-        val fullAttempt = Attempt("تبدیل کامل (انکد دوباره)", full)
+        val fullAttempt = Attempt(AttemptKind.FULL, full)
         // Max compression must really re-encode with the efficient settings.
         if (!fast || quality == Quality.MAX_COMPRESS) return listOf(fullAttempt)
         val out = mutableListOf<Attempt>()
         remux(input, output, t, source)?.let {
-            out += Attempt("سریع: تغییر کانتینر، تصویر/صدای اصلی تا حد ممکن حفظ شد", it)
+            out += Attempt(AttemptKind.REMUX, it)
         }
         val x264 = Regex("-c:v libx264 -preset medium -crf \\d+ -pix_fmt yuv420p")
         if (t.ext in setOf("mp4", "mkv", "mov", "m4v", "ts") && x264.containsMatchIn(full)) {
             val factor = if (quality == Quality.LOSSLESS_OR_NEAR) 1.3 else 1.0
             val rate = ((source.bitrate ?: 6_000_000L) * factor).toLong()
                 .coerceIn(800_000L, 20_000_000L)
-            out += Attempt("انکودر سخت‌افزاری گوشی",
+            out += Attempt(AttemptKind.HARDWARE,
                 full.replace(x264, "-c:v h264_mediacodec -b:v $rate -pix_fmt nv12"))
         }
-        out += Attempt("انکد نرم‌افزاری سریع", full
+        out += Attempt(AttemptKind.FAST_SOFTWARE, full
             .replace("-preset medium", "-preset veryfast")
             .replace("-c:v libvpx-vp9", "-c:v libvpx-vp9 -deadline good -cpu-used 4 -row-mt 1"))
-        return out
+        // The plain full encode is always the last resort, so a failed
+        // remux / hardware / fast attempt never ends the conversion.
+        out += fullAttempt
+        // Dedupe keeping the LAST occurrence, so when the fast command
+        // equals the full command the attempt is labelled FULL.
+        return out.asReversed().distinctBy { it.command }.asReversed()
     }
 }
