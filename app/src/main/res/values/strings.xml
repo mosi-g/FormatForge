@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FormatForge</string>
+    <string name="formats_note">Video: MP4 MKV WebM MOV AVI 3GP TS GIF WMV FLV MPG M4V OGV VOB · Image: JPG PNG WebP BMP TIFF GIF ICO TGA PPM JP2 · Audio: MP3 M4A AAC OGG Opus FLAC WAV AIFF WMA AMR SPX</string>
+</resources>

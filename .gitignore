@@ -1,0 +1,17 @@
+# Gradle / Android build outputs
+.gradle/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+
+# Keystores and signing material
+*.jks
+*.keystore
+*.pem
+keystore.properties
+
+# OS / tooling noise
+.DS_Store
+__pycache__/

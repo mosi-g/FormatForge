@@ -1,0 +1,106 @@
+package com.formatforge.app
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class ConvertLogicTest {
+    @Test fun sniffDetectsByContentNotName() {
+        assertEquals("jpg", Sniffer.sniff(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0)))
+        assertEquals("png", Sniffer.sniff(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0, 0, 0, 0)))
+        assertEquals("flac", Sniffer.sniff("fLaC".toByteArray() + ByteArray(8)))
+        val mp4 = ByteArray(4) + "ftypisom".toByteArray()
+        assertEquals("mp4", Sniffer.sniff(mp4))
+        val heic = ByteArray(4) + "ftypheic".toByteArray()
+        assertEquals("heic", Sniffer.sniff(heic))
+        assertNull(Sniffer.sniff(byteArrayOf(1, 2, 3)))
+    }
+
+    @Test fun kindFromSniffed() {
+        assertEquals(MediaKind.IMAGE, Sniffer.kindOf("heic", null))
+        assertEquals(MediaKind.AUDIO, Sniffer.kindOf("mp3", null))
+        assertEquals(MediaKind.VIDEO, Sniffer.kindOf("mkv/webm", null))
+    }
+
+    @Test fun videoCommandReencodesNotCopies() {
+        val cmd = CommandBuilder.build("/in/a.mkv", "/out/a.mp4",
+            FormatCatalog.video[0], Quality.BALANCED)
+        assertTrue(cmd.contains("libx264"))
+        assertTrue(cmd.contains("-crf 23"))
+        assertFalse(cmd.contains("-c copy"))
+        assertFalse(cmd.contains("copy"))
+    }
+
+    @Test fun qualityChangesCompression() {
+        val near = CommandBuilder.build("/i", "/o", FormatCatalog.video[0], Quality.LOSSLESS_OR_NEAR)
+        val max = CommandBuilder.build("/i", "/o", FormatCatalog.video[0], Quality.MAX_COMPRESS)
+        assertTrue(near.contains("-crf 16"))
+        assertTrue(max.contains("-crf 30"))
+    }
+
+    @Test fun audioExtractionAndLossless() {
+        val flac = FormatCatalog.audio.first { it.ext == "flac" }
+        val cmd = CommandBuilder.build("/in/v.mp4", "/out/v.flac", flac, Quality.BALANCED)
+        assertTrue(cmd.contains("-vn"))
+        assertEquals("lossless", CommandBuilder.qualityNote(flac, Quality.MAX_COMPRESS))
+        assertEquals("near-lossless",
+            CommandBuilder.qualityNote(FormatCatalog.video[0], Quality.LOSSLESS_OR_NEAR))
+    }
+
+    @Test fun webpLosslessAtTopQuality() {
+        val webp = FormatCatalog.image.first { it.ext == "webp" }
+        assertTrue(CommandBuilder.build("/i", "/o", webp, Quality.LOSSLESS_OR_NEAR)
+            .contains("-lossless 1"))
+    }
+
+    @Test fun sniffNewFormatsByContent() {
+        assertEquals("gif", Sniffer.sniff("GIF89a".toByteArray() + ByteArray(8)))
+        assertEquals("bmp", Sniffer.sniff("BM".toByteArray() + ByteArray(12)))
+        assertEquals("tiff", Sniffer.sniff(byteArrayOf(0x49, 0x49, 0x2A, 0x00) + ByteArray(8)))
+        assertEquals("avi", Sniffer.sniff("RIFF".toByteArray() + ByteArray(4) + "AVI ".toByteArray()))
+        assertEquals("flv", Sniffer.sniff("FLV".toByteArray() + ByteArray(8)))
+        assertEquals("amr", Sniffer.sniff("#!AMR\n".toByteArray() + ByteArray(8)))
+        val ts = ByteArray(512); ts[0] = 0x47; ts[188] = 0x47; ts[376] = 0x47
+        assertEquals("ts", Sniffer.sniff(ts))
+        val gp = ByteArray(4) + "ftyp3gp4".toByteArray()
+        assertEquals("3gp", Sniffer.sniff(gp))
+        assertEquals(MediaKind.VIDEO, Sniffer.kindOf("avi", null))
+        assertEquals(MediaKind.IMAGE, Sniffer.kindOf("bmp", null))
+        assertEquals(MediaKind.AUDIO, Sniffer.kindOf("opus", null))
+    }
+
+    @Test fun aviCommandReallyReencodes() {
+        val avi = FormatCatalog.video.first { it.ext == "avi" }
+        val cmd = CommandBuilder.build("/in/a.mp4", "/out/a.avi", avi, Quality.BALANCED)
+        assertTrue(cmd.contains("-c:v mpeg4"))
+        assertTrue(cmd.contains("libmp3lame"))
+        assertFalse(cmd.contains("copy"))
+    }
+
+    @Test fun everyCatalogFormatBuildsReencodeCommand() {
+        for (f in FormatCatalog.video + FormatCatalog.image + FormatCatalog.audio) {
+            for (q in Quality.values()) {
+                val cmd = CommandBuilder.build("/in/x", "/out/y.${f.ext}", f, q, f.kind)
+                assertTrue("${f.ext}/$q", cmd.contains("-c:") || cmd.contains("-q:v") ||
+                    cmd.contains("-vf"))
+                assertFalse("${f.ext}/$q", cmd.contains("copy"))
+            }
+        }
+    }
+
+    @Test fun gifFromVideoIsAnimatedPalette() {
+        val gif = FormatCatalog.video.first { it.ext == "gif" }
+        val cmd = CommandBuilder.build("/in/v.mp4", "/out/v.gif", gif,
+            Quality.MAX_COMPRESS, MediaKind.VIDEO)
+        assertTrue(cmd.contains("palettegen=max_colors=128"))
+        assertTrue(cmd.contains("fps=8"))
+    }
+
+    @Test fun outputMatchesByContent() {
+        val wmv = FormatCatalog.video.first { it.ext == "wmv" }
+        assertTrue(Sniffer.matches("asf", wmv))
+        assertFalse(Sniffer.matches("mp4", wmv))
+        val avi = FormatCatalog.video.first { it.ext == "avi" }
+        assertTrue(Sniffer.matches("avi", avi))
+        assertFalse(Sniffer.matches(null, avi))
+    }
+}
