@@ -19,6 +19,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +33,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -177,9 +179,10 @@ class MainActivity : ComponentActivity() {
         }
 
         Column(
-            Modifier.fillMaxSize().padding(20.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            Modifier.fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             // Header: forge mark + name + one-line promise.
             Row(
@@ -187,10 +190,15 @@ class MainActivity : ComponentActivity() {
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Box(
-                    Modifier.size(48.dp)
+                    Modifier.size(56.dp)
                         .background(
                             MaterialTheme.colorScheme.primaryContainer,
-                            MaterialTheme.shapes.medium,
+                            MaterialTheme.shapes.large,
+                        )
+                        .border(
+                            1.dp,
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                            MaterialTheme.shapes.large,
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -257,6 +265,8 @@ class MainActivity : ComponentActivity() {
 
             SectionTitle(stringResource(R.string.step_pick))
             Button(
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+                shape = MaterialTheme.shapes.large,
                 onClick = {
                     picker.launch(
                         arrayOf(
@@ -268,15 +278,27 @@ class MainActivity : ComponentActivity() {
                 enabled = !converting,
             ) { Text(stringResource(R.string.pick_file)) }
 
+            if (picked == null) {
+                Text(
+                    stringResource(R.string.no_file_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             if (picked != null && fileName.isNotEmpty()) {
                 Card(
-                    Modifier.fillMaxWidth(),
+                    Modifier.fillMaxWidth()
+                        .border(
+                            1.dp,
+                            MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                            MaterialTheme.shapes.medium,
+                        ),
                     colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        containerColor = MaterialTheme.colorScheme.surface,
                     ),
                 ) {
                     Column(
-                        Modifier.padding(14.dp),
+                        Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Text(fileName, fontWeight = FontWeight.SemiBold)
@@ -297,7 +319,10 @@ class MainActivity : ComponentActivity() {
                     stringResource(R.string.output_format),
                     style = MaterialTheme.typography.titleMedium,
                 )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     FormatCatalog.forKind(k).forEach { fmt ->
                         FilterChip(
                             selected = target == fmt,
@@ -311,7 +336,10 @@ class MainActivity : ComponentActivity() {
                     stringResource(R.string.quality),
                     style = MaterialTheme.typography.titleMedium,
                 )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     listOf(
                         Quality.LOSSLESS_OR_NEAR to R.string.quality_near,
                         Quality.BALANCED to R.string.quality_balanced,
@@ -386,7 +414,8 @@ class MainActivity : ComponentActivity() {
             } else {
                 Button(
                     enabled = picked != null && target != null,
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    shape = MaterialTheme.shapes.large,
+                    modifier = Modifier.fillMaxWidth().height(56.dp),
                     onClick = {
                         val uri = picked ?: return@Button
                         val fmt = target ?: return@Button
@@ -447,11 +476,20 @@ class MainActivity : ComponentActivity() {
                         containerColor = if (statusIsError) {
                             MaterialTheme.colorScheme.errorContainer
                         } else {
-                            MaterialTheme.colorScheme.surfaceVariant
+                            MaterialTheme.colorScheme.primaryContainer
                         },
                     ),
                 ) {
-                    Text(status, Modifier.padding(14.dp))
+                    Text(
+                        status,
+                        Modifier.padding(16.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (statusIsError) {
+                            MaterialTheme.colorScheme.onErrorContainer
+                        } else {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        },
+                    )
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -460,12 +498,36 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun SectionTitle(text: String) {
-        Text(
-            text,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.primary,
+        // Step strings look like "1 · Pick a file" / "۱ · انتخاب فایل":
+        // the number becomes a badge, the rest is the heading.
+        val number = text.substringBefore('·').trim()
+        val title = text.substringAfter('·', text).trim()
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.semantics { heading() },
-        )
+        ) {
+            Box(
+                Modifier.size(28.dp)
+                    .background(
+                        MaterialTheme.colorScheme.primary,
+                        CircleShape,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    number,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                )
+            }
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+        }
     }
 
     private fun methodLabelRes(kind: AttemptKind): Int = when (kind) {

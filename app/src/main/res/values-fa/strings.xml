@@ -11,6 +11,7 @@
     <string name="file_access_note">برای خواندن فایل از هر پوشه‌ای</string>
     <string name="grant">دادن دسترسی</string>
     <string name="pick_file">انتخاب فایل</string>
+    <string name="no_file_hint">هنوز فایلی انتخاب نشده. برای شروع یک فایل ویدیو، عکس یا صوت انتخاب کن.</string>
     <string name="real_format_size">فرمت واقعی (از روی محتوا): %1$s · حجم: %2$s</string>
     <string name="unsupported">نوع فایل شناخته نشد</string>
     <string name="output_format">فرمت خروجی</string>

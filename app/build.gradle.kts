@@ -11,8 +11,8 @@ android {
         applicationId = "com.formatforge.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "1.3.0"
+        versionCode = 10
+        versionName = "1.4.0"
         // ARM64 only, per project requirement. One ABI mechanism only.
         ndk { abiFilters += "arm64-v8a" }
     }

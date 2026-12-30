@@ -25,9 +25,12 @@ diamond over a dark anvil bar on charcoal.
 
 - System sans, deliberate scale: 28 bold title, 17 semibold section,
   16/14/12.5 body. No display face — this is a tool.
-- Corner radii: 10 small, 14 medium, 20 large.
-- Convert is the one bold action: full width, 52dp. Everything else
-  is chips, one switch, and plain text.
+- Corner radii: 10 small, 14 medium, 20 large, 28 extra large.
+- Pick and Convert are the bold actions: full width, 52/56dp, large
+  radius. Everything else is chips, one switch, and plain text.
+- Step numbers render as filled badges beside their headings; the
+  picked-file card is a quiet surface with a hairline outline, and
+  the status card is amber for success, error-container for failure.
 
 ## Rules
 

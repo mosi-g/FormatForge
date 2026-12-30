@@ -11,6 +11,7 @@
     <string name="file_access_note">To read files from any folder</string>
     <string name="grant">Grant</string>
     <string name="pick_file">Pick file</string>
+    <string name="no_file_hint">No file yet. Pick a video, image or audio file to start.</string>
     <string name="real_format_size">Real format (from content): %1$s · Size: %2$s</string>
     <string name="unsupported">Unsupported file</string>
     <string name="output_format">Output format</string>

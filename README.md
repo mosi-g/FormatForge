@@ -48,6 +48,7 @@ Or push to GitHub and run the `debug-apk` workflow; the artifact is
 debug key, so CI builds do not install over each other.
 
 Dependency versions live in `gradle/libs.versions.toml`.
+Past version reviews live in `docs/reviews/`.
 
 ## Dependency and license
 

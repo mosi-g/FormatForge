@@ -27,7 +27,7 @@ private val DarkScheme = darkColorScheme(
     background = Color(0xFF161311), onBackground = Color(0xFFF2ECE6),
     surface = Color(0xFF201C19), onSurface = Color(0xFFF2ECE6),
     surfaceVariant = Color(0xFF2C2622), onSurfaceVariant = Color(0xFFD9CCC0),
-    outline = Color(0xFF8A7B6E),
+    outline = Color(0xFF8A7B6E), outlineVariant = Color(0xFF4A3F36),
     error = Color(0xFFFFB4A8), onError = Color(0xFF5F130B),
     errorContainer = Color(0xFF7A271C), onErrorContainer = Color(0xFFFFDAD3),
 )
@@ -40,7 +40,7 @@ private val LightScheme = lightColorScheme(
     background = Color(0xFFFBF7F2), onBackground = Color(0xFF211A14),
     surface = Color(0xFFFFFFFF), onSurface = Color(0xFF211A14),
     surfaceVariant = Color(0xFFF0E6DA), onSurfaceVariant = Color(0xFF4A3D31),
-    outline = Color(0xFF7A6A5C),
+    outline = Color(0xFF7A6A5C), outlineVariant = Color(0xFFD8C7B4),
     error = Color(0xFFB3261E), onError = Color(0xFFFFFFFF),
     errorContainer = Color(0xFFF9DEDC), onErrorContainer = Color(0xFF410E0B),
 )
@@ -49,11 +49,15 @@ private val ForgeShapes = Shapes(
     small = RoundedCornerShape(10.dp),
     medium = RoundedCornerShape(14.dp),
     large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(28.dp),
 )
 
 private val ForgeTypography = Typography(
     headlineMedium = TextStyle(
         fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold,
+    ),
+    titleLarge = TextStyle(
+        fontSize = 21.sp, lineHeight = 27.sp, fontWeight = FontWeight.SemiBold,
     ),
     titleMedium = TextStyle(
         fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold,
@@ -63,6 +67,9 @@ private val ForgeTypography = Typography(
     bodySmall = TextStyle(fontSize = 12.5.sp, lineHeight = 18.sp),
     labelLarge = TextStyle(
         fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold,
+    ),
+    labelMedium = TextStyle(
+        fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium,
     ),
 )
 
