@@ -45,9 +45,9 @@
     <string name="err_save">Saving failed</string>
     <string name="err_free_space">Not enough free space: %1$s free, about %2$s is needed. Free some space and try again.</string>
     <string name="err_unknown">Conversion failed</string>
-    <string name="abi_unsupported">⚠️ This build's CPU type has no FFmpeg library (only arm64 and x86_64 do), so conversion is unavailable here. Install the arm64 or universal APK.</string>
+    <string name="abi_unsupported">⚠️ This build has no FFmpeg library for its CPU type (only arm64 and x86_64 do), so conversion is unavailable here. Install the arm64 or universal APK.</string>
     <string name="subs_kept_copy">Subtitles: kept as-is, with language and title.</string>
-    <string name="subs_kept_converted">Subtitles: kept, converted to this container's subtitle format.</string>
+    <string name="subs_kept_converted">Subtitles: kept, converted to the subtitle format of this container.</string>
     <string name="subs_partial">⚠️ %1$d subtitle track(s) cannot fit this container and will be dropped. Choose MKV to keep every subtitle.</string>
     <string name="subs_dropped">⚠️ This container cannot carry subtitles; they will be dropped. Choose MKV to keep them.</string>
     <string name="subs_none">Subtitles: none in this file.</string>
