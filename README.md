@@ -15,14 +15,11 @@ An offline format converter for Android — video, image and audio, decoded and 
   <a href="#building">Build</a>
 </p>
 
-<!-- VIDEO: attach FormatForge-explainer-small.mp4 here in the GitHub README
-     editor (must be under 10MB) so it plays inline via the user-attachments
-     link GitHub inserts. Poster fallback if inline attach is not possible:
-     link a poster image to docs/FormatForge-diagram-explainer.mp4 instead. -->
 
-<p align="center">
-  <b>▶ Watch the one-minute explainer</b> — how FormatForge works, narrated by Pari.
-</p>
+
+https://github.com/user-attachments/assets/d9c17280-fddf-43c5-948c-2e4be0a4a717
+
+<p align=center>How FormatForge works, narrated by Pari.</p>
 
 ---
 
