@@ -11,10 +11,22 @@ android {
         applicationId = "com.formatforge.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "1.4.0"
-        // ARM64 only, per project requirement. One ABI mechanism only.
-        ndk { abiFilters += "arm64-v8a" }
+        versionCode = 11
+        versionName = "1.5.0"
+    }
+    // One APK per ABI plus a universal APK. Splits are the only ABI
+    // mechanism (ndk.abiFilters must not be combined with splits).
+    // NOTE: the pinned FFmpegKit AAR ships native libraries only for
+    // arm64-v8a and x86_64 (verified from the AAR). The armeabi-v7a
+    // and x86 APKs install and open, but conversion is unavailable
+    // there and the app says so instead of crashing.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+            isUniversalApk = true
+        }
     }
     buildTypes {
         release {
@@ -43,4 +55,28 @@ dependencies {
     implementation(libs.smart.exception.common)
     implementation(libs.smart.exception.java)
     testImplementation(libs.junit)
+}
+
+// Per-ABI versionCode offsets so splits and the universal APK
+// install/update correctly side by side: base * 10 + abi code,
+// universal keeps the base code.
+val abiVersionCodes = mapOf(
+    "armeabi-v7a" to 1,
+    "arm64-v8a" to 2,
+    "x86" to 3,
+    "x86_64" to 4,
+)
+androidComponents {
+    onVariants { variant ->
+        variant.outputs.forEach { output ->
+            val abi = output.filters
+                .firstOrNull { it.filterType.name == "ABI" }?.identifier
+            val code = abiVersionCodes[abi]
+            if (code != null) {
+                output.versionCode.set(
+                    (output.versionCode.get() ?: 0) * 10 + code,
+                )
+            }
+        }
+    }
 }

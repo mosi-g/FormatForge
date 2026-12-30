@@ -5,7 +5,13 @@ enum class AttemptKind { REMUX, HARDWARE, FAST_SOFTWARE, FULL }
 
 data class Attempt(val kind: AttemptKind, val command: String)
 
-data class SourceInfo(val video: String?, val audio: String?, val bitrate: Long?)
+data class SourceInfo(
+    val video: String?,
+    val audio: String?,
+    val bitrate: Long?,
+    /** Subtitle codecs in stream order; null = probe failed, unknown. */
+    val subtitles: List<String>? = emptyList(),
+)
 
 object Engine {
     private val videoCopy = mapOf(
@@ -41,7 +47,12 @@ object Engine {
         when (t.kind) {
             MediaKind.VIDEO -> {
                 if (s.video == null || s.video !in videoCopy[t.ext].orEmpty()) return null
-                args += listOf("-map", "0:v:0", "-map", "0:a:0?", "-c:v", "copy")
+                // Remux keeps every audio track and every subtitle the
+                // target container can carry (see Subtitles.plan).
+                args += listOf("-map", "0:v:0", "-map", "0:a?")
+                args += Subtitles.plan(t, s.subtitles).args()
+                args += listOf("-map_metadata", "0", "-map_chapters", "0")
+                args += listOf("-c:v", "copy")
                 if (s.audio != null) {
                     args += if (audioOk) listOf("-c:a", "copy")
                     else listOf("-c:a", audioEncoder[t.ext] ?: "aac", "-b:a", "192k")
@@ -64,10 +75,25 @@ object Engine {
         input: String, output: String, t: OutputFormat, quality: Quality,
         kind: MediaKind?, source: SourceInfo, fast: Boolean,
     ): List<Attempt> {
-        val full = CommandBuilder.build(input, output, t, quality, kind)
+        val full = CommandBuilder.build(
+            input, output, t, quality, kind, source.subtitles,
+        )
         val fullAttempt = Attempt(AttemptKind.FULL, full)
         // Max compression must really re-encode with the efficient settings.
-        if (!fast || quality == Quality.MAX_COMPRESS) return listOf(fullAttempt)
+        if (!fast || quality == Quality.MAX_COMPRESS) {
+            val only = mutableListOf(fullAttempt)
+            if (source.subtitles == null && t.kind == MediaKind.VIDEO &&
+                t.ext != "gif" && Subtitles.plan(t, null).encoder != null
+            ) {
+                only += Attempt(
+                    AttemptKind.FULL,
+                    CommandBuilder.build(
+                        input, output, t, quality, kind, emptyList(),
+                    ),
+                )
+            }
+            return only
+        }
         val out = mutableListOf<Attempt>()
         remux(input, output, t, source)?.let {
             out += Attempt(AttemptKind.REMUX, it)
@@ -86,6 +112,20 @@ object Engine {
         // The plain full encode is always the last resort, so a failed
         // remux / hardware / fast attempt never ends the conversion.
         out += fullAttempt
+        // Unknown subtitles were mapped generically; if that fails
+        // (e.g. bitmap subtitles into MP4), one last attempt without
+        // subtitles still converts. The result message reports the
+        // dropped subtitles from the output probe, never silently.
+        if (source.subtitles == null && t.kind == MediaKind.VIDEO &&
+            t.ext != "gif" && Subtitles.plan(t, null).encoder != null
+        ) {
+            out += Attempt(
+                AttemptKind.FULL,
+                CommandBuilder.build(
+                    input, output, t, quality, kind, emptyList(),
+                ),
+            )
+        }
         // Dedupe keeping the LAST occurrence, so when the fast command
         // equals the full command the attempt is labelled FULL.
         return out.asReversed().distinctBy { it.command }.asReversed()

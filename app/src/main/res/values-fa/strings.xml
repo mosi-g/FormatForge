@@ -45,4 +45,15 @@
     <string name="err_save">ذخیره‌سازی ممکن نشد</string>
     <string name="err_free_space">فضای خالی کافی نیست: %1$s خالی است و حدود %2$s لازم است. کمی فضا خالی کن و دوباره تلاش کن.</string>
     <string name="err_unknown">تبدیل ناموفق بود</string>
+    <string name="abi_unsupported">⚠️ پردازنده‌ی این نسخه کتابخانه‌ی FFmpeg ندارد (فقط arm64 و x86_64 دارند)، برای همین تبدیل اینجا ممکن نیست. نسخه‌ی arm64 یا یونیورسال را نصب کن.</string>
+    <string name="subs_kept_copy">زیرنویس‌ها: همان‌طور که هستند با زبان و عنوان حفظ می‌شوند.</string>
+    <string name="subs_kept_converted">زیرنویس‌ها: حفظ می‌شوند و به فرمت زیرنویس این کانتینر تبدیل می‌شوند.</string>
+    <string name="subs_partial">⚠️ %1$d ترک زیرنویس در این کانتینر جا نمی‌شود و حذف خواهد شد. برای حفظ همه‌ی زیرنویس‌ها MKV را انتخاب کن.</string>
+    <string name="subs_dropped">⚠️ این کانتینر زیرنویس نگه نمی‌دارد و زیرنویس‌ها حذف می‌شوند. برای حفظشان MKV را انتخاب کن.</string>
+    <string name="subs_none">زیرنویس: این فایل زیرنویس ندارد.</string>
+    <string name="subs_unknown_kept">زیرنویس‌ها: اگر فایل زیرنویس داشته باشد حفظ می‌شوند (زیرنویس تصویری شاید جا نشود؛ MKV همه را نگه می‌دارد).</string>
+    <string name="subs_unknown_dropped">⚠️ این کانتینر زیرنویس نگه نمی‌دارد؛ اگر فایل زیرنویس داشته باشد حذف می‌شود. برای حفظشان MKV را انتخاب کن.</string>
+    <string name="subs_result_kept">زیرنویس‌های حفظ‌شده: %1$d ترک.</string>
+    <string name="subs_result_dropped">⚠️ زیرنویس‌ها حذف شدند: %1$d ترک در این کانتینر جا نشد. برای حفظشان به MKV تبدیل کن.</string>
+    <string name="subs_result_partial">زیرنویس حفظ‌شده: %1$d ترک؛ حذف‌شده: %2$d ترک (در این کانتینر جا نشد).</string>
 </resources>

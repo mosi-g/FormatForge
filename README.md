@@ -1,6 +1,6 @@
 # FormatForge
 
-Real on-device format converter for Android (ARM64). It converts with
+Real on-device format converter for Android. It converts with
 FFmpeg and proves the output format from the file content before
 saving — it never just renames the extension.
 
@@ -19,6 +19,13 @@ saving — it never just renames the extension.
   Absolute "no quality loss" is only possible for lossless targets
   (PNG, BMP, TIFF, TGA, PPM, FLAC, WAV, AIFF, lossless WebP); the app
   says so honestly and shows size before/after.
+- Subtitles are preserved: MKV keeps every subtitle track (text
+  and bitmap) plus attachments; MP4/MOV/M4V/3GP keep text subtitles
+  as mov_text; WebM keeps them as WebVTT; TS/MPG/VOB keep matching
+  bitmap subtitles. Containers that cannot carry subtitles
+  (AVI/FLV/WMV/OGV/GIF) say so in the app before converting and in
+  the result — nothing is dropped silently. All audio tracks are
+  kept too.
 - Fast mode (on by default): if the source codecs already fit the
   target container, only the container changes and the original
   picture/sound is kept; otherwise it tries the phone's hardware
@@ -43,9 +50,14 @@ JDK 17 and the included Gradle wrapper (8.11.1):
 ./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
-Or push to GitHub and run the `debug-apk` workflow; the artifact is
-`FormatForge-debug-arm64`. The debug APK is signed with an ephemeral
-debug key, so CI builds do not install over each other.
+Or push to GitHub and run the `debug-apk` workflow; the
+`FormatForge-debug-apks` artifact contains arm64-v8a, armeabi-v7a,
+x86, x86_64 and universal debug APKs. The debug APKs are signed
+with an ephemeral debug key, so CI builds do not install over each
+other. Note: the pinned FFmpegKit AAR ships native libraries only
+for arm64-v8a and x86_64, so the armeabi-v7a and x86 APKs install
+and open but cannot convert (the app says so); use arm64 or
+universal on real phones.
 
 Dependency versions live in `gradle/libs.versions.toml`.
 Past version reviews live in `docs/reviews/`.

@@ -108,6 +108,9 @@ class MainActivity : ComponentActivity() {
         var qualityName by rememberSaveable { mutableStateOf(Quality.BALANCED.name) }
         var fast by rememberSaveable { mutableStateOf(true) }
         var status by rememberSaveable { mutableStateOf("") }
+        // Subtitle codecs of the picked file, comma-joined; null =
+        // not probed (SAF copy not yet made), "" = probed, none.
+        var subtitleCodecs by rememberSaveable { mutableStateOf<String?>(null) }
         var statusIsError by rememberSaveable { mutableStateOf(false) }
 
         var progress by remember { mutableFloatStateOf(-1f) }
@@ -150,6 +153,7 @@ class MainActivity : ComponentActivity() {
             }
             val generation = ++pickGeneration
             picked = uri; status = ""; statusIsError = false
+            subtitleCodecs = null
             progress = -1f; targetExt = null
             scope.launch(Dispatchers.IO) {
                 val name = queryName(uri)
@@ -159,10 +163,28 @@ class MainActivity : ComponentActivity() {
                 val sn = Sniffer.sniff(head)
                 val k = Sniffer.kindOf(sn, contentResolver.getType(uri))
                 val size = querySize(uri)
+                // Probe subtitles up front when the real path is
+                // readable, so the UI can warn before converting if
+                // the chosen container cannot carry them.
+                val subs = if (k == MediaKind.VIDEO && ffmpegSupported()) {
+                    resolveRealPath(uri)?.takeIf { it.isFile && it.canRead() }
+                        ?.let { f ->
+                            runCatching {
+                                FFprobeKit.getMediaInformation(f.absolutePath)
+                                    .mediaInformation?.streams
+                                    ?.filter { it.type == "subtitle" }
+                                    ?.mapNotNull { it.codec }
+                                    ?.joinToString(",")
+                            }.getOrNull()
+                        }
+                } else {
+                    null
+                }
                 withContext(Dispatchers.Main) {
                     // A newer pick supersedes this one's metadata.
                     if (generation != pickGeneration) return@withContext
                     fileName = name; sniffed = sn; kindName = k?.name
+                    subtitleCodecs = subs
                     inputSize = size
                     if (k == null) {
                         status = getString(R.string.unsupported)
@@ -221,6 +243,13 @@ class MainActivity : ComponentActivity() {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+            }
+            if (!ffmpegSupported()) {
+                Text(
+                    stringResource(R.string.abi_unsupported),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
             }
             Text(
                 stringResource(R.string.formats_note),
@@ -376,6 +405,44 @@ class MainActivity : ComponentActivity() {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 target?.let { t ->
+                    if (k == MediaKind.VIDEO && t.kind == MediaKind.VIDEO) {
+                        val codecs = subtitleCodecs?.let {
+                            if (it.isEmpty()) emptyList() else it.split(",")
+                        }
+                        val plan = Subtitles.plan(t, codecs)
+                        Text(
+                            stringResource(
+                                when (plan.outcome) {
+                                    SubtitleOutcome.KEPT_COPY ->
+                                        R.string.subs_kept_copy
+                                    SubtitleOutcome.KEPT_CONVERTED ->
+                                        R.string.subs_kept_converted
+                                    SubtitleOutcome.PARTIAL ->
+                                        R.string.subs_partial
+                                    SubtitleOutcome.DROPPED ->
+                                        R.string.subs_dropped
+                                    SubtitleOutcome.NONE ->
+                                        R.string.subs_none
+                                    SubtitleOutcome.UNKNOWN ->
+                                        if (plan.encoder != null) {
+                                            R.string.subs_unknown_kept
+                                        } else {
+                                            R.string.subs_unknown_dropped
+                                        }
+                                },
+                                plan.droppedCount,
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (
+                                plan.outcome == SubtitleOutcome.PARTIAL ||
+                                plan.outcome == SubtitleOutcome.DROPPED
+                            ) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
                     Text(
                         stringResource(
                             when (CommandBuilder.qualityNote(t, quality)) {
@@ -413,7 +480,7 @@ class MainActivity : ComponentActivity() {
                 }
             } else {
                 Button(
-                    enabled = picked != null && target != null,
+                    enabled = picked != null && target != null && ffmpegSupported(),
                     shape = MaterialTheme.shapes.large,
                     modifier = Modifier.fillMaxWidth().height(56.dp),
                     onClick = {
@@ -437,7 +504,7 @@ class MainActivity : ComponentActivity() {
                                         if (s != null) session = s
                                     }
                                 }
-                            }.onSuccess { (outSize, method) ->
+                            }.onSuccess { (outSize, method, subNote) ->
                                 withContext(Dispatchers.Main) {
                                     converting = false; progress = -1f
                                     session = null; statusIsError = false
@@ -446,7 +513,11 @@ class MainActivity : ComponentActivity() {
                                         humanSize(inputSize),
                                         humanSize(outSize),
                                         getString(methodLabelRes(method)),
-                                    )
+                                    ) + if (subNote.isNotEmpty()) {
+                                        "\n" + subNote
+                                    } else {
+                                        ""
+                                    }
                                 }
                             }.onFailure { e ->
                                 withContext(Dispatchers.Main) {
@@ -530,6 +601,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * The pinned FFmpegKit AAR ships native libraries only for
+     * arm64-v8a and x86_64 (verified from the AAR). The armeabi-v7a
+     * and x86 APKs therefore cannot convert; say so instead of
+     * crashing with UnsatisfiedLinkError on the first FFmpeg call.
+     */
+    private fun ffmpegSupported(): Boolean {
+        val abi = Build.SUPPORTED_ABIS.firstOrNull()
+        return android.os.Process.is64Bit() &&
+            abi in setOf("arm64-v8a", "x86_64")
+    }
+
     private fun methodLabelRes(kind: AttemptKind): Int = when (kind) {
         AttemptKind.REMUX -> R.string.method_remux
         AttemptKind.HARDWARE -> R.string.method_hardware
@@ -547,7 +630,7 @@ class MainActivity : ComponentActivity() {
         uri: Uri, fmt: OutputFormat, quality: Quality, kind: MediaKind?,
         fast: Boolean, inputSize: Long,
         onProgress: (Float, FFmpegSession?) -> Unit,
-    ): Pair<Long, AttemptKind> = withContext(Dispatchers.IO) {
+    ): Triple<Long, AttemptKind, String> = withContext(Dispatchers.IO) {
         val base = OutputNaming.sanitizeBase(
             queryName(uri).substringBeforeLast('.'),
         )
@@ -632,9 +715,14 @@ class MainActivity : ComponentActivity() {
             val durationMs = info?.duration?.toDoubleOrNull()?.times(1000) ?: 0.0
             fun codec(type: String) =
                 info?.streams?.firstOrNull { it.type == type }?.codec
+            val inputSubs = info?.streams
+                ?.filter { it.type == "subtitle" }
+                ?.mapNotNull { it.codec }
             val source = SourceInfo(
                 codec("video"), codec("audio"),
                 info?.bitrate?.toLongOrNull(),
+                // Probe failed entirely: unknown, map generically.
+                subtitles = if (info == null) null else inputSubs.orEmpty(),
             )
             val attempts = Engine.plan(
                 inFile.absolutePath, outFile.absolutePath,
@@ -692,6 +780,12 @@ class MainActivity : ComponentActivity() {
                 break
             }
             check(method != null) { lastError }
+            // Probe before saving: the direct path renames outFile.
+            val outSubs = runCatching {
+                FFprobeKit.getMediaInformation(outFile.absolutePath)
+                    .mediaInformation?.streams
+                    ?.count { it.type == "subtitle" }
+            }.getOrNull()
             val outLen = outFile.length()
             if (directDir != null) {
                 val dest = uniqueFile(directDir, base, fmt.ext)
@@ -706,7 +800,24 @@ class MainActivity : ComponentActivity() {
             } else {
                 saveToMediaStore(outFile, OutputNaming.finalName(base, fmt), fmt)
             }
-            outLen to method!!
+            // Report subtitle fate from the actual output, so a
+            // dropped subtitle is never silent.
+            val subNote = when {
+                fmt.kind != MediaKind.VIDEO || fmt.ext == "gif" -> ""
+                inputSubs.isNullOrEmpty() -> ""
+                outSubs == null -> ""
+                outSubs >= inputSubs.size -> getString(
+                    R.string.subs_result_kept, outSubs,
+                )
+                outSubs == 0 -> getString(
+                    R.string.subs_result_dropped, inputSubs.size,
+                )
+                else -> getString(
+                    R.string.subs_result_partial,
+                    outSubs, inputSubs.size - outSubs,
+                )
+            }
+            Triple(outLen, method!!, subNote)
         } finally {
             // Never leave temp copies behind, on success or failure.
             // After a direct rename outFile no longer exists, so this

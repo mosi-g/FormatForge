@@ -205,6 +205,111 @@ object OutputNaming {
         "${sanitizeBase(base)}.${target.ext}"
 }
 
+/**
+ * Subtitle carrying, per target container. Verified with system
+ * FFmpeg (see REVIEW-v11.md): MKV copies every subtitle (text and
+ * bitmap) plus attachments; MP4/MOV/M4V/3GP carry text as mov_text;
+ * WebM carries text as webvtt; TS copies DVB bitmap subtitles;
+ * MPG/VOB copy DVD bitmap subtitles; AVI/FLV/WMV/OGV/GIF cannot
+ * carry subtitle streams at all in FFmpeg. Language/title metadata
+ * and default/forced dispositions ride along with mapped streams
+ * (MP4 drops the title tag, keeps language + disposition).
+ */
+enum class SubtitleOutcome { NONE, KEPT_COPY, KEPT_CONVERTED, PARTIAL, DROPPED, UNKNOWN }
+
+data class SubtitlePlan(
+    /** Input subtitle indices to map; null = map all (codecs unknown). */
+    val keptIndices: List<Int>?,
+    /** Output subtitle codec for kept streams, null when none kept. */
+    val encoder: String?,
+    val droppedCount: Int,
+    val outcome: SubtitleOutcome,
+    val keepAttachments: Boolean,
+) {
+    fun args(): List<String> {
+        val out = mutableListOf<String>()
+        if (keptIndices == null) {
+            out += listOf("-map", "0:s?")
+        } else {
+            for (i in keptIndices) out += listOf("-map", "0:s:$i")
+        }
+        if (encoder != null && (keptIndices == null || keptIndices.isNotEmpty())) {
+            out += listOf("-c:s", encoder)
+        }
+        if (keepAttachments) out += listOf("-map", "0:t?")
+        return out
+    }
+}
+
+object Subtitles {
+    private val textCodecs = setOf(
+        "subrip", "srt", "ass", "ssa", "webvtt", "mov_text", "text",
+        "ttml", "microdvd", "mpl2", "vplayer", "stl", "sami",
+    )
+
+    fun isText(codec: String) = codec.lowercase() in textCodecs
+
+    /**
+     * [codecs] = input subtitle codecs in stream order, or null when
+     * probing failed and the count/codecs are unknown.
+     */
+    fun plan(target: OutputFormat, codecs: List<String>?): SubtitlePlan {
+        if (target.kind != MediaKind.VIDEO || target.ext == "gif") {
+            val n = codecs?.size ?: 0
+            return SubtitlePlan(
+                emptyList(), null, n,
+                if (codecs == null) SubtitleOutcome.UNKNOWN
+                else if (n == 0) SubtitleOutcome.NONE
+                else SubtitleOutcome.DROPPED,
+                keepAttachments = false,
+            )
+        }
+        val keepAttachments = target.ext == "mkv"
+        if (codecs == null) {
+            // Unknown source: map whatever subtitles exist when the
+            // container can carry them at all.
+            val encoder = when (target.ext) {
+                "mkv" -> "copy"
+                "mp4", "mov", "m4v", "3gp" -> "mov_text"
+                "webm" -> "webvtt"
+                else -> null
+            }
+            return SubtitlePlan(
+                if (encoder == null) emptyList() else null,
+                encoder, 0, SubtitleOutcome.UNKNOWN, keepAttachments,
+            )
+        }
+        if (codecs.isEmpty()) {
+            return SubtitlePlan(
+                emptyList(), null, 0, SubtitleOutcome.NONE, keepAttachments,
+            )
+        }
+        val (kept, encoder) = when (target.ext) {
+            "mkv" -> codecs.indices.toList() to "copy"
+            "mp4", "mov", "m4v", "3gp" ->
+                codecs.indices.filter { isText(codecs[it]) } to "mov_text"
+            "webm" ->
+                codecs.indices.filter { isText(codecs[it]) } to "webvtt"
+            "ts" ->
+                codecs.indices.filter { codecs[it] == "dvb_subtitle" } to "copy"
+            "mpg", "vob" ->
+                codecs.indices.filter { codecs[it] == "dvd_subtitle" } to "copy"
+            else -> emptyList<Int>() to null // avi, flv, wmv, ogv
+        }
+        val dropped = codecs.size - kept.size
+        val outcome = when {
+            kept.isEmpty() -> SubtitleOutcome.DROPPED
+            dropped > 0 -> SubtitleOutcome.PARTIAL
+            encoder == "copy" -> SubtitleOutcome.KEPT_COPY
+            else -> SubtitleOutcome.KEPT_CONVERTED
+        }
+        return SubtitlePlan(
+            kept, if (kept.isEmpty()) null else encoder,
+            dropped, outcome, keepAttachments,
+        )
+    }
+}
+
 object CommandBuilder {
     // yuv420p encoders reject odd dimensions ("width not divisible by 2").
     private const val EVEN_SCALE = "scale=trunc(iw/2)*2:trunc(ih/2)*2"
@@ -219,8 +324,22 @@ object CommandBuilder {
     fun build(
         input: String, output: String, target: OutputFormat, quality: Quality,
         sourceKind: MediaKind? = null,
+        subtitles: List<String>? = emptyList(),
     ): String {
         val args = mutableListOf("-y", "-i", q(input))
+        if (target.kind == MediaKind.VIDEO && target.ext != "gif") {
+            // Explicit maps: FFmpeg's default stream selection keeps
+            // only one audio track and drops subtitles/attachments.
+            // Keep the first video, every audio track the container
+            // can hold, and the subtitles Subtitles.plan allows.
+            args += listOf("-map", "0:v:0")
+            args += if (target.ext in setOf(
+                    "mkv", "mp4", "mov", "m4v", "webm", "ts", "avi", "ogv",
+                )
+            ) listOf("-map", "0:a?") else listOf("-map", "0:a:0?")
+            args += Subtitles.plan(target, subtitles).args()
+            args += listOf("-map_metadata", "0", "-map_chapters", "0")
+        }
         val crf = when (quality) {
             Quality.LOSSLESS_OR_NEAR -> 16
             Quality.BALANCED -> 23
